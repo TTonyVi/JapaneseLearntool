@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { AppApi } from '../useAppData';
 import type { QuizMode, Session, Word } from '../types';
-import { QUESTION_TYPE_LABEL } from '../types';
+import { QUESTION_TYPES, QUESTION_TYPE_LABEL, type VocabQuestionType } from '../types';
+import { QuestionTypePicker } from './QuestionTypePicker';
 import { generatePractice, generateQuiz, type GeneratedSet } from '../lib/quizGen';
 import { pickReviewWords, pickWeakWords } from '../lib/review';
 import { createSession, scoreOf } from '../lib/session';
@@ -36,6 +37,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
   const words = allWords.filter(hasContent);
   const [source, setSource] = useState<QuizSource>(preset ?? 'manual');
   const [mode, setMode] = useState<QuizMode>('jlpt');
+  const [types, setTypes] = useState<Set<VocabQuestionType>>(new Set(QUESTION_TYPES));
   const [max, setMax] = useState(6);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [generated, setGenerated] = useState<{ set: GeneratedSet; wordCount: number } | null>(null);
@@ -102,7 +104,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
     let selected: Word[] = [];
     let set: GeneratedSet;
     if (source === 'wrong') {
-      set = generatePractice(attempts, words, ctx, limit * 5);
+      set = generatePractice(attempts.filter((a) => (types as Set<string>).has(a.type)), words, ctx, limit * 5);
       selected = words.filter((w) => set.questions.some((q) => q.wordId === w.id));
     } else {
       if (source === 'review') selected = pickReviewWords(words, now, limit, Math.random);
@@ -110,7 +112,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
       else if (source === 'favorites') selected = words.filter((w) => w.favorite).slice(0, limit);
       else if (source === 'manual') selected = words.filter((w) => chosen.has(w.id));
       else selected = pickReviewWords(words, now, words.length, Math.random).slice(0, limit);
-      set = generateQuiz(selected, ctx);
+      set = generateQuiz(selected, ctx, QUESTION_TYPES.filter((t) => types.has(t)));
     }
     if (selected.length === 0) {
       setGenerated(null);
@@ -196,6 +198,14 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                 </label>
               )}
             </div>
+            <QuestionTypePicker
+              all={QUESTION_TYPES}
+              selected={types}
+              onChange={(n) => {
+                setTypes(n);
+                setGenerated(null);
+              }}
+            />
             {source === 'manual' && (
               <div>
                 <div className="row">

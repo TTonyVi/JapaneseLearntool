@@ -154,6 +154,7 @@ export function buildPrompt(words, repairNotes) {
     'Quy tắc: đáp án sai phải dễ nhầm nhưng chắc chắn sai; không bịa. Nếu không chắc về cấp độ JLPT hoặc Hán Việt,',
     'đặt jlptLevelVerified/verified = false. Không nói nội dung là của kỳ thi JLPT chính thức.',
     'QUAN TRỌNG: với câu "reading", "fill", "usage" mọi đáp án phải là tiếng Nhật (hiragana/câu tiếng Nhật), KHÔNG dùng tiếng Việt.',
+    'QUAN TRỌNG: với câu "meaning" và mọi "wrongMeanings", đáp án phải là NGHĨA TIẾNG VIỆT ngắn gọn, TUYỆT ĐỐI không viết định nghĩa bằng tiếng Nhật.',
     'Với câu "usage": các đáp án là 4 câu tiếng Nhật; đáp án đúng là câu dùng từ tự nhiên, 3 câu còn lại dùng từ sai ngữ cảnh/sai kết hợp.',
     'Với câu "fill": questionText là câu có chỗ trống ＿＿＿ và các đáp án là dạng đúng ngữ pháp để điền.',
     'Với câu "kanji": chỉ hỏi âm Hán Việt của một chữ kanji trong từ; nếu từ không có kanji, vẫn phải có đủ 5 loại nhưng hỏi về chữ gần nhất.',

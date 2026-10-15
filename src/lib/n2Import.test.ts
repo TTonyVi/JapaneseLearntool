@@ -55,4 +55,10 @@ describe('bộ ngữ pháp N2 có sẵn', () => {
     expect(fresh.some((w) => w.text === seed.text)).toBe(false);
     expect(N2_GRAMMAR.every((s) => !s.legacyText || s.text !== s.legacyText)).toBe(true);
   });
+  it('chỉ tạo các loại câu hỏi được chọn', () => {
+    const words = N2_GRAMMAR.slice(0, 5).map((s) => seedToWord(s, NOW));
+    const { questions } = generateGrammarQuiz(words, { allPoints: words, rng: seededRng(3) }, ['g_fill', 'g_compare']);
+    expect(questions).toHaveLength(10);
+    expect(new Set(questions.map((q) => q.type))).toEqual(new Set(['g_fill', 'g_compare']));
+  });
 });

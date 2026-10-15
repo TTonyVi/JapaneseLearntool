@@ -1,4 +1,4 @@
-import type { Attempt, Question, QuestionType, QuizMode, Sense, SkippedQuestion, Word } from '../types';
+import type { Attempt, Question, QuestionType, QuizMode, Sense, SkippedQuestion, VocabQuestionType, Word } from '../types';
 import { QUESTION_TYPES } from '../types';
 import { shuffle, shuffleSpread, type Rng } from './shuffle';
 
@@ -124,7 +124,15 @@ function genMeaning(word: Word, ctx: GenContext): GenResult {
     .filter((w) => w.meaning.trim())
     .map((w) => ({ text: w.meaning.trim(), note: `Đây là nghĩa của 「${w.text}」, không phải của 「${word.text}」.` }));
   const otherMeanings = new Set((word.senses ?? []).map((s) => s.meaning.trim()));
-  const d = pickDistractors(word.meaning.trim(), word.meaningDistractors, pool, ctx.rng, (t) => !otherMeanings.has(t));
+  // Nghĩa tiếng Việt thì đáp án nhiễu cũng phải là tiếng Việt (không lẫn định nghĩa tiếng Nhật).
+  const correctIsJa = isJapanese(word.meaning);
+  const d = pickDistractors(
+    word.meaning.trim(),
+    word.meaningDistractors,
+    pool,
+    ctx.rng,
+    (t) => !otherMeanings.has(t) && isJapanese(t) === correctIsJa,
+  );
   const form = word.example.form?.trim() || word.text;
   // Từ nhiều nghĩa luôn hỏi theo ngữ cảnh câu ví dụ để câu hỏi không mơ hồ.
   const inContext = (ctx.mode === 'practical' || otherMeanings.size > 0) && word.example.ja.includes(form);
@@ -262,12 +270,12 @@ export interface GeneratedSet {
 }
 
 /** Sinh đủ 5 loại câu hỏi cho mỗi từ rồi trộn tất cả vào một bộ duy nhất. */
-export function generateQuiz(words: Word[], ctx: GenContext): GeneratedSet {
+export function generateQuiz(words: Word[], ctx: GenContext, types: readonly VocabQuestionType[] = QUESTION_TYPES): GeneratedSet {
   const questions: Question[] = [];
   const skipped: SkippedQuestion[] = [];
   for (const original of words) {
     const word = pickSense(original, ctx.rng); // một nghĩa ngẫu nhiên cho cả bộ 5 câu của từ
-    for (const type of QUESTION_TYPES) {
+    for (const type of types) {
       const r = generateQuestion(type, word, ctx);
       if ('question' in r) questions.push(r.question);
       else skipped.push(r.skipped);

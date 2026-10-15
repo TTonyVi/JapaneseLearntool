@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { AppData, Session } from '../types';
-import { QUESTION_TYPE_LABEL } from '../types';
+import { GRAMMAR_QUESTION_TYPES, QUESTION_TYPE_LABEL, type GrammarQuestionType } from '../types';
+import { QuestionTypePicker } from './QuestionTypePicker';
 import {
   generateGrammarPractice,
   generateGrammarQuiz,
@@ -30,6 +31,7 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [lesson, setLesson] = useState('');
+  const [types, setTypes] = useState<Set<GrammarQuestionType>>(new Set(GRAMMAR_QUESTION_TYPES));
   const [generated, setGenerated] = useState<{ set: GrammarSet; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,12 +55,17 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
       setError('Hãy chọn ít nhất một mẫu ngữ pháp.');
       return;
     }
-    setGenerated({ set: generateGrammarQuiz(selected, ctx()), count: selected.length });
+    setGenerated({ set: generateGrammarQuiz(selected, ctx(), GRAMMAR_QUESTION_TYPES.filter((t) => types.has(t))), count: selected.length });
   };
 
   const practiceWrong = () => {
     setError(null);
-    const set = generateGrammarPractice(view.attempts, view.words, ctx(), 30);
+    const set = generateGrammarPractice(
+      view.attempts.filter((a) => (types as Set<string>).has(a.type)),
+      view.words,
+      ctx(),
+      30,
+    );
     if (set.questions.length === 0 && set.skipped.length === 0) {
       setGenerated(null);
       setError('Chưa có câu ngữ pháp nào làm sai gần đây để luyện lại.');
@@ -129,6 +136,14 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
                 </select>
               )}
             </div>
+            <QuestionTypePicker
+              all={GRAMMAR_QUESTION_TYPES}
+              selected={types}
+              onChange={(n) => {
+                setTypes(n);
+                setGenerated(null);
+              }}
+            />
             <div className="row">
               <button onClick={() => toggle(visible.map((p) => p.id), true)}>Chọn tất cả{lesson ? ` (${lesson})` : ''}</button>
               <button onClick={() => toggle(visible.map((p) => p.id), false)}>Bỏ chọn</button>

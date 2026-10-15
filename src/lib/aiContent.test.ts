@@ -8,12 +8,10 @@ import { generateQuestion, generateQuiz, pickSense } from './quizGen';
 const q = (type: string, correct = 'a') => ({
   type,
   questionText: `câu ${type}`,
-  options: [
-    { id: 'a', text: `あ${type}-1` },
-    { id: 'b', text: `あ${type}-2` },
-    { id: 'c', text: `あ${type}-3` },
-    { id: 'd', text: `あ${type}-4` },
-  ],
+  options: ['a', 'b', 'c', 'd'].map((id, i) => ({
+    id,
+    text: type === 'meaning' || type === 'kanji' ? `nghĩa ${type}-${i + 1}` : `あ${type}-${i + 1}`,
+  })),
   correctOptionId: correct,
   explanationVi: 'giải thích',
 });
@@ -86,7 +84,7 @@ describe('applyAiContent', () => {
     expect(merged.source).toBe('ai');
     expect(merged.model).toBe('m');
     expect(hasContent(merged)).toBe(true);
-    expect(merged.meaningDistractors).toEqual(['あmeaning-2', 'あmeaning-3', 'あmeaning-4']);
+    expect(merged.meaningDistractors).toEqual(['nghĩa meaning-2', 'nghĩa meaning-3', 'nghĩa meaning-4']);
     const { questions } = generateQuiz([merged], { allWords: [merged], mode: 'jlpt', rng: Math.random });
     expect(questions.length).toBeGreaterThanOrEqual(4);
   });
@@ -277,5 +275,22 @@ describe('conjugated forms in example sentences', () => {
 
   it('keeps the dictionary form when it appears in the sentence', () => {
     expect(resolveForm('意見を述べる。', '述べる')).toEqual({ ok: true, form: undefined });
+  });
+  it('từ chối câu hỏi nghĩa có đáp án là định nghĩa tiếng Nhật', () => {
+    const item = goodItem();
+    item.questions[0].options[1].text = '他人のために進んで面倒を見る形';
+    expect(validateAiItem(item, '染みる').ok).toBe(false);
+  });
+  it('câu hỏi nghĩa không lẫn định nghĩa tiếng Nhật vào đáp án nhiễu', () => {
+    const w = createWord('怠ける', new Date('2026-01-01'), {
+      meaning: 'lười biếng, trốn việc',
+      meaningDistractors: ['他人のために進んで面倒を見る形', 'しなくてもよいことを一生懸命すること', 'siêng năng làm việc', 'làm việc chăm chỉ', 'giúp đỡ người khác'],
+    });
+    const r = generateQuestion('meaning', w, { allWords: [w], mode: 'jlpt', rng: Math.random });
+    expect('question' in r).toBe(true);
+    if ('question' in r) {
+      expect(r.question.options.some((o) => /[぀-ヿ一-鿿]/.test(o))).toBe(false);
+      expect(r.question.options).toHaveLength(4);
+    }
   });
 });

@@ -127,7 +127,7 @@ export function validateAiItem(raw: unknown, expectedWord: string): AiValidation
           meaning: m,
           example: { ja, vi, form: f },
           note: text(x.usageNoteVi),
-          meaningDistractors: strings(x.wrongMeanings),
+          meaningDistractors: strings(x.wrongMeanings).filter((t) => !JAPANESE_CHAR.test(t)),
           // Đáp án nhiễu của điền từ / cách dùng chỉ nhận tiếng Nhật.
           fillDistractors: strings(x.wrongFillOptions).filter((t) => JAPANESE_CHAR.test(t)),
           wrongExamples: strings(x.wrongUsageSentences).filter((t) => JAPANESE_CHAR.test(t)),
@@ -172,6 +172,9 @@ export function validateAiItem(raw: unknown, expectedWord: string): AiValidation
       if (!options.some((o) => o.id === text(q.correctOptionId))) problems.push('"correctOptionId" không trỏ tới đáp án nào');
       if ((type === 'reading' || type === 'fill' || type === 'usage') && options.some((o) => !JAPANESE_CHAR.test(o.text))) {
         problems.push('mọi đáp án phải là tiếng Nhật (không dùng tiếng Việt)');
+      }
+      if (type === 'meaning' && options.some((o) => JAPANESE_CHAR.test(o.text))) {
+        problems.push('mọi đáp án nghĩa phải là tiếng Việt (không dùng định nghĩa tiếng Nhật)');
       }
       if (!text(q.explanationVi)) problems.push('thiếu "explanationVi"');
       if (problems.length) return errors.push(`${where} (${type}): ${problems.join('; ')}.`);
@@ -222,7 +225,8 @@ const wrongOptions = (c: AiContent, type: AiQuestionType): string[] => {
   const q = c.questions.find((x) => x.type === type);
   const wrong = q ? q.options.filter((o) => o.id !== q.correctOptionId).map((o) => o.text) : [];
   // Câu đọc/điền/cách dùng chỉ nhận đáp án nhiễu tiếng Nhật.
-  return type === 'meaning' || type === 'kanji' ? wrong : wrong.filter((t) => JAPANESE_CHAR.test(t));
+  if (type === 'meaning') return wrong.filter((t) => !JAPANESE_CHAR.test(t));
+  return type === 'kanji' ? wrong : wrong.filter((t) => JAPANESE_CHAR.test(t));
 };
 
 /**

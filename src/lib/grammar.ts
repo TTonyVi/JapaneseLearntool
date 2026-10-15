@@ -206,11 +206,15 @@ export interface GrammarSet {
   skipped: SkippedQuestion[];
 }
 
-export function generateGrammarQuiz(points: Word[], ctx: GrammarCtx): GrammarSet {
+export function generateGrammarQuiz(
+  points: Word[],
+  ctx: GrammarCtx,
+  types: readonly GrammarQuestionType[] = GRAMMAR_QUESTION_TYPES,
+): GrammarSet {
   const questions: Question[] = [];
   const skipped: SkippedQuestion[] = [];
   for (const p of points) {
-    for (const t of GRAMMAR_QUESTION_TYPES) {
+    for (const t of types) {
       const r = generateGrammarQuestion(t, p, ctx);
       if ('question' in r) questions.push(r.question);
       else skipped.push(r.skipped);

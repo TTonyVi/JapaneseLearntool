@@ -118,3 +118,7 @@ input.pick { width: 18px; height: 18px; flex: none; }
 
 .connection { background: #e8f1ff; color: #1d4ed8; border-left: 4px solid #3b82f6; padding: 6px 10px; border-radius: 6px; font-weight: 600; }
 @media (prefers-color-scheme: dark) { .connection { background: #1e2a44; color: #93c5fd; border-left-color: #60a5fa; } }
+
+.type-picker { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px 10px; margin: 12px 0; }
+.type-picker legend { font-size: 0.85rem; font-weight: 700; color: var(--muted); padding: 0 6px; }
+.type-picker .row { gap: 6px 18px; }
