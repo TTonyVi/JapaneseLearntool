@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import { applyAiContent, hasContent, resolveForm, validateAiItem } from './aiContent';
+import { generateDrafts } from '../ai/client';
+import { createWord } from './words';
+import { seededRng as seeded } from './testRng';
+import { generateQuestion, generateQuiz, pickSense } from './quizGen';
+
+const q = (type: string, correct = 'a') => ({
+  type,
+  questionText: `câu ${type}`,
+  options: [
+    { id: 'a', text: `あ${type}-1` },
+    { id: 'b', text: `あ${type}-2` },
+    { id: 'c', text: `あ${type}-3` },
+    { id: 'd', text: `あ${type}-4` },
+  ],
+  correctOptionId: correct,
+  explanationVi: 'giải thích',
+});
+
+const goodItem = (word = '染みる') => ({
+  word,
+  readingHiragana: 'しみる',
+  vietnameseMeaning: 'thấm vào',
+  kanjiNotes: [{ kanji: '染', hanViet: 'NHIỄM', meaningVi: 'nhuộm', verified: true }],
+  jlptLevel: 'N2',
+  jlptLevelVerified: false,
+  exampleSentenceJa: '目に煙が染みて、涙が出た。',
+  exampleSentenceVi: 'Khói làm cay mắt.',
+  exampleFormInSentence: '染みて',
+  usageNoteVi: 'Hay đi với 目.',
+  questions: ['meaning', 'kanji', 'reading', 'fill', 'usage'].map((t) => q(t)),
+  generationStatus: 'generated',
+});
+
+describe('validateAiItem', () => {
+  it('accepts a valid item and marks unverified level as needs_review', () => {
+    const r = validateAiItem(goodItem(), '染みる');
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.content.jlptLevel).toBe('unverified');
+      expect(r.content.generationStatus).toBe('needs_review');
+    }
+  });
+
+  it.each([
+    ['wrong word id', { word: '見かける' }],
+    ['non-hiragana reading', { readingHiragana: 'shimiru' }],
+    ['missing meaning', { vietnameseMeaning: '' }],
+    ['sentence without the word', { exampleSentenceJa: '今日は晴れです。' }],
+    ['questions not an array', { questions: 'x' }],
+    ['missing a question type', { questions: ['meaning', 'kanji', 'reading', 'fill'].map((t) => q(t)) }],
+    ['duplicated question type', { questions: ['meaning', 'meaning', 'reading', 'fill', 'usage'].map((t) => q(t)) }],
+    ['correct option id not present', { questions: ['meaning', 'kanji', 'reading', 'fill', 'usage'].map((t) => q(t, 'zzz')) }],
+  ])('rejects: %s', (_label, patch) => {
+    const r = validateAiItem({ ...goodItem(), ...patch }, '染みる');
+    expect(r.ok).toBe(false);
+  });
+
+  it('rejects duplicate option ids and duplicate option texts', () => {
+    const dupId = q('meaning');
+    dupId.options[1].id = 'a';
+    const dupText = q('reading');
+    dupText.options[1].text = dupText.options[0].text;
+    const base = ['kanji', 'fill', 'usage'].map((t) => q(t));
+    expect(validateAiItem({ ...goodItem(), questions: [dupId, ...base, q('reading')] }, '染みる').ok).toBe(false);
+    expect(validateAiItem({ ...goodItem(), questions: [q('meaning'), ...base, dupText] }, '染みる').ok).toBe(false);
+  });
+
+  it('rejects non-objects', () => {
+    expect(validateAiItem(null, 'x').ok).toBe(false);
+    expect(validateAiItem('str', 'x').ok).toBe(false);
+  });
+});
+
+describe('applyAiContent', () => {
+  it('keeps id and review stats and makes the word quiz-ready from cache', () => {
+    const base = createWord('染みる');
+    const stats = { ...base, favorite: true, srs: { ...base.srs, correctCount: 3, box: 2 } };
+    const v = validateAiItem(goodItem(), '染みる');
+    if (!v.ok) throw new Error('should be valid');
+    const merged = applyAiContent(stats, v.content, { provider: 'gemini', model: 'm' });
+    expect(merged.id).toBe(stats.id);
+    expect(merged.srs.correctCount).toBe(3);
+    expect(merged.favorite).toBe(true);
+    expect(merged.source).toBe('ai');
+    expect(merged.model).toBe('m');
+    expect(hasContent(merged)).toBe(true);
+    expect(merged.meaningDistractors).toEqual(['あmeaning-2', 'あmeaning-3', 'あmeaning-4']);
+    const { questions } = generateQuiz([merged], { allWords: [merged], mode: 'jlpt', rng: Math.random });
+    expect(questions.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('generateDrafts (client, fake fetch)', () => {
+  const json = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+
+  it('accepts valid items and makes a single request', async () => {
+    let calls = 0;
+    const f = (async () => {
+      calls++;
+      return json({ provider: 'gemini', model: 'm', items: [goodItem()] });
+    }) as typeof fetch;
+    const out = await generateDrafts([createWord('染みる')], f);
+    expect(out.drafts).toHaveLength(1);
+    expect(out.failures).toHaveLength(0);
+    expect(calls).toBe(1);
+  });
+
+  it('retries invalid items exactly once, then reports them without saving', async () => {
+    let calls = 0;
+    const bad = { ...goodItem(), readingHiragana: 'x' };
+    const f = (async () => {
+      calls++;
+      return json({ provider: 'gemini', model: 'm', items: [bad] });
+    }) as typeof fetch;
+    const out = await generateDrafts([createWord('染みる')], f);
+    expect(calls).toBe(2);
+    expect(out.drafts).toHaveLength(0);
+    expect(out.failures[0].wordText).toBe('染みる');
+  });
+
+  it('turns quota errors into a Vietnamese message and stops', async () => {
+    let calls = 0;
+    const f = (async () => {
+      calls++;
+      return json({ code: 'rate_limit' }, 429);
+    }) as typeof fetch;
+    const words = ['a', 'b', 'c', 'd', 'e', 'f'].map((t) => createWord(t));
+    const out = await generateDrafts(words, f);
+    expect(calls).toBe(1);
+    expect(out.drafts).toHaveLength(0);
+    expect(out.fatal).toContain('quota');
+    expect(out.failures).toHaveLength(6);
+  });
+
+  it('reports an unreachable server without throwing', async () => {
+    const f = (async () => {
+      throw new Error('ECONNREFUSED');
+    }) as typeof fetch;
+    const out = await generateDrafts([createWord('染みる')], f);
+    expect(out.fatal).toBeTruthy();
+    expect(out.drafts).toHaveLength(0);
+  });
+});
+
+describe('Japanese-only distractors', () => {
+  it('rejects a usage question whose options are Vietnamese', () => {
+    const usage = q('usage');
+    usage.options[1].text = 'Làm sạch căn phòng sau khi dọn dẹp';
+    const others = ['meaning', 'kanji', 'reading', 'fill'].map((x) => q(x));
+    expect(validateAiItem({ ...goodItem(), questions: [...others, usage] }, '染みる').ok).toBe(false);
+  });
+
+  it('ignores stored Vietnamese distractors when building a usage question', () => {
+    const base = createWord('添える', new Date(), {
+      reading: 'そえる',
+      meaning: 'kèm theo',
+      example: { ja: '履歴書に写真を添えて送ってください。', vi: 'Hãy gửi kèm ảnh.', form: '添えて' },
+      wrongExamples: ['Tăng tốc độ chạy khi tham gia thi điền kinh', 'Làm sạch căn phòng sau khi dọn dẹp', 'Chia sẻ kinh nghiệm làm việc'],
+    });
+    const r = generateQuestion('usage', base, { allWords: [base], mode: 'jlpt', rng: Math.random });
+    expect('skipped' in r).toBe(true);
+  });
+});
+
+describe('multi-sense words', () => {
+  const extra = {
+    vietnameseMeaning: 'kết thúc, chấm dứt',
+    exampleSentenceJa: '話し合いは合意に至らず終わった。',
+    exampleSentenceVi: 'Cuộc thảo luận kết thúc mà không đạt được thỏa thuận.',
+    exampleFormInSentence: '至らず',
+    usageNoteVi: 'Dạng phủ định.',
+    wrongMeanings: ['bắt đầu', 'tạm hoãn', 'mở rộng'],
+    wrongFillOptions: ['始まらず', '延びず', '広がらず'],
+    wrongUsageSentences: ['彼は電車に至らず乗った。', 'この本は面白さに至らず売れた。'],
+  };
+
+  it('accepts valid extra senses and rejects duplicates / bad examples', () => {
+    const ok = validateAiItem({ ...goodItem(), extraSenses: [{ ...extra, exampleSentenceJa: '話し合いは染みず終わった。', exampleFormInSentence: '染みず' }] }, '染みる');
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.content.extraSenses).toHaveLength(1);
+      expect(ok.content.extraSenses[0].fillDistractors).toHaveLength(3);
+    }
+    const dupMeaning = validateAiItem({ ...goodItem(), extraSenses: [{ ...extra, vietnameseMeaning: 'thấm vào', exampleSentenceJa: '染みてくる。', exampleFormInSentence: '染みて' }] }, '染みる');
+    expect(dupMeaning.ok).toBe(false);
+    const noWord = validateAiItem({ ...goodItem(), extraSenses: [{ ...extra, exampleFormInSentence: undefined }] }, '染みる');
+    expect(noWord.ok).toBe(false);
+    expect(validateAiItem({ ...goodItem(), extraSenses: 'x' }, '染みる').ok).toBe(false);
+  });
+
+  const multi = () => {
+    const base = createWord('至る', new Date(), {
+      reading: 'いたる',
+      meaning: 'đến, đạt đến',
+      example: { ja: '長い議論の末、結論に至った。', vi: 'Sau tranh luận dài đã đi đến kết luận.', form: '至った' },
+      meaningDistractors: ['rời đi', 'quay về', 'ngăn cản'],
+      fillDistractors: ['別れた', '消えた', '戻った'],
+      wrongExamples: ['彼は駅に至った朝ごはんを食べた。', '雨が至ってから傘を買った。', '昨日は友達と至った。'],
+      senses: [
+        {
+          meaning: 'kết thúc, chấm dứt',
+          example: { ja: '話し合いは合意に至らず終わった。', vi: 'Kết thúc mà không đạt thỏa thuận.', form: '至らず' },
+          note: '',
+          meaningDistractors: ['bắt đầu', 'tạm hoãn', 'mở rộng'],
+          fillDistractors: ['始まらず', '延びず', '広がらず'],
+          wrongExamples: ['彼は電車に至らず乗った。', 'この本は至らず売れた。', '雨が至らず降った。'],
+        },
+      ],
+    });
+    return base;
+  };
+
+  it('uses one consistent sense for all questions of a word and varies between runs', () => {
+    const w = multi();
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const { questions } = generateQuiz([w], { allWords: [w], mode: 'jlpt', rng: seeded(seed) });
+      const meaningQ = questions.find((q) => q.type === 'meaning')!;
+      const fillQ = questions.find((q) => q.type === 'fill')!;
+      const chosen = meaningQ.options[meaningQ.correctIndex];
+      seen.add(chosen);
+      // câu điền từ phải thuộc cùng nghĩa với câu hỏi nghĩa
+      const sentenceMatches = chosen === 'kết thúc, chấm dứt' ? fillQ.prompt.includes('合意に') : fillQ.prompt.includes('結論に');
+      expect(sentenceMatches).toBe(true);
+      // nghĩa còn lại không bị dùng làm đáp án nhiễu
+      const otherMeaning = chosen === 'kết thúc, chấm dứt' ? 'đến, đạt đến' : 'kết thúc, chấm dứt';
+      expect(meaningQ.options).not.toContain(otherMeaning);
+      // từ nhiều nghĩa luôn hỏi theo ngữ cảnh câu ví dụ
+      expect(meaningQ.prompt).toContain('。');
+    }
+    expect(seen.size).toBe(2);
+  });
+
+  it('single-sense words are unchanged and other meanings show in the snapshot', () => {
+    const w = multi();
+    const single = { ...w, senses: undefined };
+    expect(pickSense(single, Math.random)).toBe(single);
+    const view = pickSense(w, () => 0.99);
+    expect(view.meaning).toBe('kết thúc, chấm dứt');
+    expect(view.senses?.map((s) => s.meaning)).toEqual(['đến, đạt đến']);
+  });
+});
+
+describe('conjugated forms in example sentences', () => {
+  it('accepts a conjugated verb even when the declared form is missing or wrong', () => {
+    const base = {
+      ...goodItem('述べる'),
+      readingHiragana: 'のべる',
+      vietnameseMeaning: 'trình bày',
+      kanjiNotes: [],
+      exampleSentenceJa: '彼は会議で自分の意見を述べた。',
+      exampleSentenceVi: 'Anh ấy đã trình bày ý kiến trong cuộc họp.',
+    };
+    for (const declared of [undefined, '', '述べる', '述べて']) {
+      const r = validateAiItem({ ...base, exampleFormInSentence: declared }, '述べる');
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.content.exampleFormInSentence).toBe('述べた');
+    }
+  });
+
+  it('infers the form and stops before particles', () => {
+    expect(resolveForm('意見を述べるのに時間がかかる。', '述べる')).toEqual({ ok: true, form: undefined });
+    expect(resolveForm('意見を述べるのに時間がかかる。', '述べる', '述べる')).toEqual({ ok: true, form: '述べる' });
+    // dạng chia + trợ từ: dừng trước trợ từ
+    expect(resolveForm('意見を述べたのに誰も聞かない。', '述べる')).toEqual({ ok: true, form: '述べた' });
+    expect(resolveForm('意見を述べています。', '述べる')).toEqual({ ok: true, form: '述べています' });
+    expect(resolveForm('意見を述べて、帰った。', '述べる')).toEqual({ ok: true, form: '述べて' });
+  });
+
+  it('still rejects sentences that do not contain the word at all', () => {
+    expect(resolveForm('今日は天気がいい。', '述べる').ok).toBe(false);
+    expect(resolveForm('今日は天気がいい。', '至る').ok).toBe(false);
+  });
+
+  it('keeps the dictionary form when it appears in the sentence', () => {
+    expect(resolveForm('意見を述べる。', '述べる')).toEqual({ ok: true, form: undefined });
+  });
+});
