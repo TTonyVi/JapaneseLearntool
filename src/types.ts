@@ -14,14 +14,53 @@ export interface Example {
   form?: string;
 }
 
+/** Thẻ FSRS đã được tuần tự hóa (ngày giờ ở dạng ISO) để lưu vào IndexedDB / JSON. */
+export interface FsrsCardData {
+  due: string;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  /** 0 New, 1 Learning, 2 Review, 3 Relearning (theo ts-fsrs). */
+  state: number;
+  last_review?: string;
+}
+
+/** Điểm tự đánh giá khi ôn (theo ts-fsrs): 1 Again, 2 Hard, 3 Good, 4 Easy. */
+export type ReviewRating = 1 | 2 | 3 | 4;
+
+/** Một lần ôn đã được ghi nhận (mỗi từ, mỗi bài làm tối đa một lần). */
+export interface ReviewEntry {
+  at: string;
+  sessionId: string;
+  rating: ReviewRating;
+  /** Trạng thái thẻ sau lần ôn. */
+  state: number;
+  stability: number;
+  difficulty: number;
+  scheduledDays: number;
+  /** Thẻ trước lần ôn này, dùng để tính lại khi người học đổi đánh giá trong cùng bài. */
+  before: FsrsCardData;
+}
+
 export interface SrsState {
+  /** Hộp Leitner của phiên bản cũ; không còn được cập nhật, chỉ giữ để tương thích dữ liệu/sao lưu cũ. */
   box: number;
   correctCount: number;
   incorrectCount: number;
+  /** Phản chiếu từ thẻ FSRS để giao diện và sao lưu cũ vẫn đọc được. */
   lastReviewed?: string;
   nextReview?: string;
-  /** Ngày (YYYY-MM-DD) gần nhất box được tăng; tránh tăng nhiều lần trong một ngày. */
+  /** Đã bỏ (Leitner cũ). */
   lastBoxUpDay?: string;
+  /** Trạng thái FSRS; chưa có nghĩa là từ chưa từng được ôn. */
+  fsrs?: FsrsCardData;
+  history?: ReviewEntry[];
+  /** 'leitner': thẻ được ước lượng từ lịch Leitner cũ (dữ liệu lịch sử không đầy đủ). */
+  migrated?: 'leitner';
 }
 
 /** Một nghĩa của từ, kèm câu ví dụ và đáp án nhiễu riêng (để câu hỏi luôn nhất quán theo nghĩa). */
@@ -130,6 +169,8 @@ export interface SessionAnswer {
   typed?: string;
   correct: boolean;
   at: string;
+  /** Điểm tự đánh giá tùy chọn khi trả lời đúng (2 Khó, 3 Tốt, 4 Dễ). Trả lời sai luôn là Again. */
+  rating?: 2 | 3 | 4;
 }
 
 export interface Session {

@@ -1,4 +1,4 @@
-import type { Attempt, Question, QuestionType, QuizMode, Session, SkippedQuestion } from '../types';
+import type { Attempt, Question, QuestionType, QuizMode, ReviewRating, Session, SkippedQuestion } from '../types';
 import { newId, shuffle, type Rng } from './shuffle';
 import { isReadingCorrect } from './kana';
 
@@ -206,4 +206,31 @@ export function unseenTypesForWord(s: Session, q: Question): Set<QuestionType> {
 export function wrongQuestions(s: Session): Question[] {
   const wrong = new Set(s.answers.filter((a) => !a.correct).map((a) => a.questionId));
   return s.questions.filter((q) => !q.retryOf && wrong.has(q.id));
+}
+
+/**
+ * Điểm ôn FSRS của một từ trong bài: gộp mọi câu trả lời LẦN ĐẦU của từ đó (câu hỏi lại không tính).
+ * Có câu sai → Again (không bao giờ là Hard khi người học thực sự không nhớ); còn lại lấy mức thấp nhất
+ * trong các tự đánh giá (mặc định Good, nên Easy chỉ khi mọi câu đều được chọn "Dễ").
+ */
+export function wordGrade(s: Session, wordId: string): ReviewRating | undefined {
+  const byId = new Map(s.questions.map((q) => [q.id, q]));
+  const own = s.answers.filter((a) => {
+    const q = byId.get(a.questionId);
+    return q && q.wordId === wordId && q.retryOf === undefined;
+  });
+  if (own.length === 0) return undefined;
+  if (own.some((a) => !a.correct)) return 1;
+  return Math.min(...own.map((a) => a.rating ?? 3)) as ReviewRating;
+}
+
+/** Ghi điểm tự đánh giá cho một câu đã trả lời đúng. Câu sai hoặc chưa trả lời thì giữ nguyên. */
+export function rateAnswer(s: Session, questionId: string, rating: 2 | 3 | 4, now: Date = new Date()): Session {
+  const a = s.answers.find((x) => x.questionId === questionId);
+  if (!a || !a.correct) return s;
+  return {
+    ...s,
+    updatedAt: now.toISOString(),
+    answers: s.answers.map((x) => (x.questionId === questionId ? { ...x, rating } : x)),
+  };
 }

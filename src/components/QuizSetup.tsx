@@ -6,16 +6,18 @@ import { QuestionTypePicker } from './QuestionTypePicker';
 import { generatePractice, generateQuiz, type GeneratedSet } from '../lib/quizGen';
 import { pickReviewWords, pickWeakWords } from '../lib/review';
 import { createSession, scoreOf } from '../lib/session';
-import { wordStatus } from '../lib/srs';
+import { isDue, wordStatus } from '../lib/srs';
+import { dueWords } from '../lib/dueLabel';
 import { matchesSearch } from '../lib/words';
 import { groupByDay } from '../lib/groupByDay';
 import { hasContent } from '../lib/aiContent';
 import { fetchAiStatus, generateDrafts, type AiFailure, type AiStatus } from '../ai/client';
 
-export type QuizSource = 'review' | 'new' | 'all' | 'favorites' | 'manual' | 'wrong';
+export type QuizSource = 'review' | 'due' | 'new' | 'all' | 'favorites' | 'manual' | 'wrong';
 
 const SOURCE_LABEL: Record<QuizSource, string> = {
   review: 'Ôn tập thông minh (đến hạn + hay sai, rồi từ mới)',
+  due: 'Chỉ các từ đang đến hạn ôn',
   new: 'Chỉ từ mới',
   all: 'Tất cả từ',
   favorites: 'Từ yêu thích',
@@ -108,6 +110,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
       selected = words.filter((w) => set.questions.some((q) => q.wordId === w.id));
     } else {
       if (source === 'review') selected = pickReviewWords(words, now, limit, Math.random);
+      else if (source === 'due') selected = dueWords(words, now).slice(0, limit);
       else if (source === 'new') selected = words.filter((w) => wordStatus(w.srs, now) === 'new').slice(0, limit);
       else if (source === 'favorites') selected = words.filter((w) => w.favorite).slice(0, limit);
       else if (source === 'manual') selected = words.filter((w) => chosen.has(w.id));
@@ -119,7 +122,9 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
       setError(
         source === 'wrong'
           ? 'Chưa có câu nào làm sai gần đây để luyện lại.'
-          : 'Không có từ nào phù hợp với lựa chọn này. Hãy thêm từ hoặc đổi nguồn từ.',
+          : source === 'due'
+            ? 'Hiện chưa có từ nào đến hạn ôn. Thử lại sau, hoặc chọn "Ôn tập thông minh".'
+            : 'Không có từ nào phù hợp với lựa chọn này. Hãy thêm từ hoặc đổi nguồn từ.',
       );
       return;
     }
@@ -188,7 +193,12 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
               <label>
                 Nguồn từ
                 <select value={source} onChange={(e) => { setSource(e.target.value as QuizSource); setGenerated(null); }}>
-                  {(Object.keys(SOURCE_LABEL) as QuizSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}
+                  {(Object.keys(SOURCE_LABEL) as QuizSource[]).map((s) => (
+                    <option key={s} value={s}>
+                      {SOURCE_LABEL[s]}
+                      {s === 'due' ? ` (${dueWords(words, new Date()).length})` : ''}
+                    </option>
+                  ))}
                 </select>
               </label>
               {source !== 'manual' && (
@@ -218,10 +228,21 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                   />
                 </div>
                 <div className="row">
+                  <button
+                    className="primary"
+                    disabled={dueWords(words, new Date()).length === 0}
+                    title="Chọn các từ đang đến hạn ôn theo lịch FSRS"
+                    onClick={() => {
+                      setChosen(new Set(dueWords(words, new Date()).map((w) => w.id)));
+                      setFilter('');
+                      setGenerated(null);
+                    }}
+                  >
+                    Chọn từ đến hạn ôn ({dueWords(words, new Date()).length})
+                  </button>
                   <button onClick={() => { setChosen(new Set(words.map((w) => w.id))); setGenerated(null); }}>Chọn tất cả</button>
                   <button onClick={() => { setChosen(new Set()); setGenerated(null); }}>Bỏ chọn</button>
                   <button
-                    className="primary"
                     disabled={words.length === 0}
                     title="Bốc ngẫu nhiên 7 từ trong nhóm sai nhiều nhất và ít được ôn nhất"
                     onClick={() => {
@@ -252,7 +273,12 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                             setGenerated(null);
                           }}
                         />
-                        <strong>{group.label}</strong> <span className="muted small">· {group.items.length} từ (chọn cả ngày)</span>
+                        <strong>{group.label}</strong>{' '}
+                        <span className="muted small">
+                          · {group.items.length} từ đã thêm (chọn cả ngày)
+                          {group.items.some((w) => isDue(w.srs, new Date())) &&
+                            ` · ${group.items.filter((w) => isDue(w.srs, new Date())).length} đến hạn ôn`}
+                        </span>
                       </label>
                       <ul className="plain">
                 {group.items.map((w) => (
@@ -270,6 +296,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                         }}
                       />
                       <span className="jp">{w.text}</span> <span className="muted">{w.meaning}</span>
+                      {isDue(w.srs, new Date()) && <span className="due-badge">đến hạn</span>}
                     </label>
                   </li>
                 ))}

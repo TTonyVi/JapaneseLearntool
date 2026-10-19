@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { planSeedImport } from './lib/n2Import';
+import { isDue } from './lib/srs';
+import { useNow } from './useNow';
 import { useAppData } from './useAppData';
 import { Dashboard } from './components/Dashboard';
 import { WordsPage } from './components/WordsPage';
@@ -25,6 +27,11 @@ const isGrammarSession = (s: Session) => s.questions.some((q) => isGrammarType(q
 
 export default function App() {
   const api = useAppData();
+  const now = useNow();
+  const dueCount: Partial<Record<Tab, number>> = {
+    quiz: api.data.words.filter((w) => isDue(w.srs, now)).length,
+    gpractice: api.grammar.words.filter((w) => isDue(w.srs, now)).length,
+  };
   const [tab, setTab] = useState<Tab>('dashboard');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [preset, setPreset] = useState<QuizSource | undefined>();
@@ -102,6 +109,7 @@ export default function App() {
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? 'tab active' : 'tab'} aria-current={tab === t.id} onClick={() => setTab(t.id)}>
               {t.label}
+              {(dueCount[t.id] ?? 0) > 0 && <span className="due-badge" title="Số mục đến hạn ôn">{dueCount[t.id]}</span>}
             </button>
           ))}
         </nav>
@@ -110,6 +118,24 @@ export default function App() {
         {api.error && (
           <div role="alert" className="error banner">
             {api.error} <button onClick={api.clearError}>Đóng</button>
+          </div>
+        )}
+        {api.migration && (
+          <div role="status" className="notice banner">
+            Đã chuyển lịch ôn của {api.migration.count} mục sang thuật toán FSRS. Dữ liệu cũ đã được sao lưu tự động trong trình duyệt.{' '}
+            <button
+              onClick={() => {
+                const url = URL.createObjectURL(new Blob([api.migration!.backupJson], { type: 'application/json' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'sao-luu-truoc-khi-chuyen-FSRS.json';
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Tải bản sao lưu
+            </button>{' '}
+            <button onClick={api.dismissMigration}>Đóng</button>
           </div>
         )}
         {!api.ready ? (

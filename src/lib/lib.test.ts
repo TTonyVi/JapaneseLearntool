@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shuffle, shuffleSpread } from './shuffle';
-import { applyAnswer, initialSrs, isDue, wordStatus } from './srs';
+import { countAnswer, initialSrs, isDue, wordStatus } from './srs';
+import { scheduleReview } from './fsrs';
 import { classifyInput, createWord, parseWordList } from './words';
 import { generatePractice, generateQuestion, generateQuiz, latestWrongAttempts } from './quizGen';
 import { RETRIES_PER_WRONG, placeRetries, advance, answerCurrent, createSession, currentAnswer, reshuffleOptions, scoreOf, unseenTypesForWord, wrongQuestions } from './session';
@@ -47,38 +48,28 @@ describe('shuffle', () => {
   });
 });
 
-describe('review scheduling', () => {
-  it('wrong answer makes the word due immediately and resets the box', () => {
-    const s = applyAnswer({ ...initialSrs(), box: 3, correctCount: 3 }, false, NOW);
-    expect(s.box).toBe(0);
-    expect(s.incorrectCount).toBe(1);
-    expect(isDue(s, NOW)).toBe(true);
-    expect(wordStatus(s, NOW)).toBe('due');
-  });
+describe('review picking and status (FSRS)', () => {
+  const reviewed = (correct: boolean, at: Date) =>
+    scheduleReview(countAnswer(initialSrs(), correct), correct ? 3 : 1, 's-' + at.getTime(), at);
 
-  it('correct answers advance the box once per day with fixed intervals', () => {
-    const a = applyAnswer(initialSrs(), true, NOW);
-    expect(a.box).toBe(1);
-    expect(new Date(a.nextReview!).getTime() - NOW.getTime()).toBe(24 * 3600 * 1000);
-    const b = applyAnswer(a, true, new Date(NOW.getTime() + 3600_000));
-    expect(b.box).toBe(1);
-    expect(b.correctCount).toBe(2);
-    const c = applyAnswer(b, true, new Date('2026-01-11T10:00:00'));
-    expect(c.box).toBe(2);
-  });
-
-  it('classifies status: new, learning, mastered, due', () => {
+  it('classifies status: new, learning, due, mastered', () => {
     expect(wordStatus(initialSrs(), NOW)).toBe('new');
-    const learning = applyAnswer(initialSrs(), true, NOW);
+    const learning = reviewed(true, NOW);
     expect(wordStatus(learning, NOW)).toBe('learning');
-    expect(wordStatus({ ...learning, box: 4 }, NOW)).toBe('mastered');
     expect(wordStatus(learning, new Date('2026-02-01'))).toBe('due');
+    const mastered = {
+      ...learning,
+      nextReview: '2026-03-01T09:00:00.000Z',
+      fsrs: { ...learning.fsrs!, state: 2, stability: 60, due: '2026-03-01T09:00:00.000Z' },
+    };
+    expect(wordStatus(mastered, NOW)).toBe('mastered');
+    expect(isDue(reviewed(false, NOW), new Date('2026-01-12T09:00:00'))).toBe(true);
   });
 
   it('review picking prioritises due and previously wrong words', () => {
     const words = samples(6);
-    words[0].srs = applyAnswer(initialSrs(), false, new Date('2026-01-01'));
-    words[1].srs = applyAnswer(initialSrs(), true, new Date('2026-01-01'));
+    words[0].srs = reviewed(false, new Date('2026-01-01'));
+    words[1].srs = reviewed(true, new Date('2026-01-01'));
     const picked = pickReviewWords(words, NOW, 2, seeded(5));
     expect(picked.map((w) => w.id).sort()).toEqual([words[0].id, words[1].id].sort());
   });

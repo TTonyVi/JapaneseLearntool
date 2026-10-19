@@ -1,15 +1,15 @@
 import type { SrsState, WordStatus } from '../types';
 
 /**
- * Lịch ôn tập đơn giản kiểu Leitner (không tuyên bố là tối ưu):
- * - Trả lời sai: về box 0, đến hạn ôn ngay.
- * - Trả lời đúng: box +1 (tối đa 5), lần ôn kế tiếp sau INTERVAL_DAYS[box] ngày.
- * - Mỗi từ chỉ được tăng box tối đa một lần mỗi ngày (một phiên có tới 5 câu cho cùng một từ).
- * - Box >= MASTERED_BOX được xem là "thuộc".
+ * Trạng thái ôn tập của một từ/mẫu câu. Lịch ôn do FSRS tính (xem fsrs.ts); file này chỉ chứa
+ * các phép đọc trạng thái dùng cho giao diện: đến hạn hay chưa, từ mới, đã thuộc...
  */
-export const INTERVAL_DAYS = [0, 1, 3, 7, 14, 30];
-export const MAX_BOX = INTERVAL_DAYS.length - 1;
-export const MASTERED_BOX = 4;
+
+/** Từ có độ bền trí nhớ (stability) từ chừng này ngày trở lên được xem là "đã thuộc". */
+export const MASTERED_STABILITY_DAYS = 21;
+const LEARNING_STATE = 1; // State của ts-fsrs
+const REVIEW_STATE = 2;
+const RELEARNING_STATE = 3;
 
 export function initialSrs(): SrsState {
   return { box: 0, correctCount: 0, incorrectCount: 0 };
@@ -20,45 +20,35 @@ export function dayKey(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function addDays(d: Date, days: number): Date {
-  const r = new Date(d.getTime());
-  r.setDate(r.getDate() + days);
-  return r;
-}
-
-export function applyAnswer(srs: SrsState, correct: boolean, now: Date): SrsState {
-  const base: SrsState = { ...srs, lastReviewed: now.toISOString() };
-  if (!correct) {
-    return {
-      ...base,
-      box: 0,
-      incorrectCount: srs.incorrectCount + 1,
-      nextReview: now.toISOString(),
-      lastBoxUpDay: undefined,
-    };
-  }
-  const today = dayKey(now);
-  const next: SrsState = { ...base, correctCount: srs.correctCount + 1 };
-  if (srs.lastBoxUpDay === today && srs.nextReview) return next;
-  const box = Math.min(srs.box + 1, MAX_BOX);
-  return {
-    ...next,
-    box,
-    nextReview: addDays(now, INTERVAL_DAYS[box]).toISOString(),
-    lastBoxUpDay: today,
-  };
+/** Ghi nhận một lượt trả lời lần đầu (thống kê đúng/sai); lịch ôn do FSRS xử lý riêng. */
+export function countAnswer(srs: SrsState, correct: boolean): SrsState {
+  return correct ? { ...srs, correctCount: srs.correctCount + 1 } : { ...srs, incorrectCount: srs.incorrectCount + 1 };
 }
 
 export function hasBeenReviewed(srs: SrsState): boolean {
-  return srs.correctCount + srs.incorrectCount > 0;
+  return srs.correctCount + srs.incorrectCount > 0 || (srs.history?.length ?? 0) > 0;
 }
 
+/**
+ * Đến hạn:
+ * - thẻ đang học / học lại (hạn tính bằng phút trong ngày): đến hạn khi đã tới đúng giờ;
+ * - thẻ đã nhớ (hạn tính bằng ngày): đến hạn từ đầu ngày hạn theo giờ địa phương, không phải đợi đúng giờ.
+ */
 export function isDue(srs: SrsState, now: Date): boolean {
-  return hasBeenReviewed(srs) && !!srs.nextReview && new Date(srs.nextReview).getTime() <= now.getTime();
+  if (!hasBeenReviewed(srs) || !srs.nextReview) return false;
+  const due = new Date(srs.nextReview);
+  if (srs.fsrs && (srs.fsrs.state === LEARNING_STATE || srs.fsrs.state === RELEARNING_STATE)) {
+    return due.getTime() <= now.getTime();
+  }
+  return dayKey(due) <= dayKey(now);
+}
+
+export function isMastered(srs: SrsState): boolean {
+  return !!srs.fsrs && srs.fsrs.state === REVIEW_STATE && srs.fsrs.stability >= MASTERED_STABILITY_DAYS;
 }
 
 export function wordStatus(srs: SrsState, now: Date): WordStatus {
   if (!hasBeenReviewed(srs)) return 'new';
   if (isDue(srs, now)) return 'due';
-  return srs.box >= MASTERED_BOX ? 'mastered' : 'learning';
+  return isMastered(srs) ? 'mastered' : 'learning';
 }

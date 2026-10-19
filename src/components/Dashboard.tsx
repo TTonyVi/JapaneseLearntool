@@ -1,6 +1,8 @@
 import type { AppApi } from '../useAppData';
 import type { WordStatus } from '../types';
 import { wordStatus } from '../lib/srs';
+import { describeDue, dueSoon, dueWords } from '../lib/dueLabel';
+import { useNow } from '../useNow';
 import { latestWrongAttempts } from '../lib/quizGen';
 import { hasContent } from '../lib/aiContent';
 import type { QuizSource } from './QuizSetup';
@@ -10,7 +12,10 @@ const RECENT = 50;
 
 export function Dashboard({ api, onQuiz }: { api: AppApi; onQuiz: (preset: QuizSource) => void }) {
   const { words, attempts, sessions } = api.data;
-  const now = new Date();
+  const now = useNow();
+  const dueList = dueWords(words, now);
+  const soon = dueSoon(words, now);
+  const grammarDue = dueWords(api.grammar.words, now).length;
   const counts: Record<WordStatus, number> = { new: 0, learning: 0, mastered: 0, due: 0 };
   words.forEach((w) => counts[wordStatus(w.srs, now)]++);
 
@@ -54,8 +59,33 @@ export function Dashboard({ api, onQuiz }: { api: AppApi; onQuiz: (preset: QuizS
         </div>
         {active > 0 && <p className="notice">Bạn có {active} phiên đang dở. Mở tab "Luyện tập" để tiếp tục.</p>}
         <p className="muted small">
-          Lịch ôn: sai → ôn lại ngay; đúng → lần sau cách 1, 3, 7, 14, 30 ngày (quy tắc đơn giản, không phải tối ưu khoa học).
+          Lịch ôn do thuật toán FSRS tính (độ nhớ mong muốn 90%): từ mới hoặc từ quên quay lại sau 1–10 phút, từ nhớ tốt được ôn thưa dần theo ngày.
         </p>
+      </section>
+      <section className="card">
+        <h2>Cần ôn ({dueList.length} từ)</h2>
+        {dueList.length === 0 ? (
+          <p className="muted">
+            Hiện không có từ nào đến hạn.
+            {soon.length > 0 ? ` ${soon.length} từ sẽ đến hạn trong 24 giờ tới (sớm nhất: ${describeDue(soon[0].srs, now)}).` : ''}
+          </p>
+        ) : (
+          <ul className="plain due-list">
+            {dueList.slice(0, 12).map((w) => (
+              <li key={w.id} className="row between">
+                <span>
+                  <span className="jp big">{w.text}</span> <span className="muted">{w.meaning}</span>
+                </span>
+                <span className="muted small">{describeDue(w.srs, now)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {dueList.length > 12 && <p className="muted small">…và {dueList.length - 12} từ nữa. Bấm "Ôn tập ngay" để làm theo thứ tự ưu tiên.</p>}
+        {dueList.length > 0 && soon.length > 0 && <p className="muted small">Sắp đến hạn trong 24 giờ tới: {soon.length} từ.</p>}
+        {grammarDue > 0 && (
+          <p className="notice">Ngữ pháp: {grammarDue} mẫu đến hạn. Mở tab "Luyện tập ngữ pháp" để ôn.</p>
+        )}
       </section>
       <section className="card">
         <h2>Trạng thái từ</h2>

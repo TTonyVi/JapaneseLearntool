@@ -52,6 +52,8 @@ export function QuizRunner({ api, session, onExit }: Props) {
         if (q.kind === 'typed') return;
         const n = Number(e.key);
         if (n >= 1 && n <= q.options.length) choose(n - 1);
+      } else if ((e.key === '2' || e.key === '3' || e.key === '4') && ans.correct && !q.retryOf) {
+        api.rate(session, q.id, Number(e.key) as 2 | 3 | 4);
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         goNext();
@@ -186,6 +188,27 @@ export function QuizRunner({ api, session, onExit }: Props) {
           )}
           {explanation.unverifiedNotes.length > 0 && (
             <p className="muted small">{explanation.unverifiedNotes.join(' ')}</p>
+          )}
+          {!q.retryOf && ans && (
+            <div className="rating" role="group" aria-label="Mức nhớ của bạn">
+              {ans.correct ? (
+                <>
+                  <span className="muted small">Mức nhớ (tùy chọn, quyết định lịch ôn):</span>
+                  {([[2, 'Khó'], [3, 'Tốt'], [4, 'Dễ']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      className={(ans.rating ?? 3) === value ? 'primary' : ''}
+                      aria-pressed={(ans.rating ?? 3) === value}
+                      onClick={() => api.rate(session, q.id, value)}
+                    >
+                      {label} <span className="muted">({value})</span>
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <span className="muted small">Trả lời sai được tính là "Quên": từ này sẽ được lên lịch ôn lại sớm.</span>
+              )}
+            </div>
           )}
           <div className="row">
             <button className="primary" autoFocus onClick={goNext}>

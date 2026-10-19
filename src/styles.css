@@ -122,3 +122,9 @@ input.pick { width: 18px; height: 18px; flex: none; }
 .type-picker { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px 10px; margin: 12px 0; }
 .type-picker legend { font-size: 0.85rem; font-weight: 700; color: var(--muted); padding: 0 6px; }
 .type-picker .row { gap: 6px 18px; }
+
+.rating { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+
+.due-badge { margin-left: 6px; background: #dc2626; color: #fff; border-radius: 999px; padding: 0 7px; font-size: 0.75rem; font-weight: 700; }
+.due-list li { border-top: 1px solid var(--border); padding: 6px 0; }
+.due-list li:first-child { border-top: 0; }

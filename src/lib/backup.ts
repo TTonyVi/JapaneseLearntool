@@ -1,9 +1,24 @@
-import type { AppData, Attempt, GrammarData, Question, QuestionType, Sense, Session, Word } from '../types';
+import type {
+  AppData,
+  Attempt,
+  FsrsCardData,
+  GrammarData,
+  Question,
+  QuestionType,
+  ReviewEntry,
+  ReviewRating,
+  Sense,
+  Session,
+  SrsState,
+  Word,
+} from '../types';
 import { GRAMMAR_QUESTION_TYPES, QUESTION_TYPES } from '../types';
 import { normalizeText } from './words';
+import { migrateLeitnerSrs } from './fsrs';
 
 export const BACKUP_APP = 'japanese-vocab-trainer';
-export const BACKUP_VERSION = 1;
+/** 2: thêm trạng thái FSRS (srs.fsrs, srs.history) và điểm tự đánh giá của câu trả lời. Bản 1 vẫn nhập được. */
+export const BACKUP_VERSION = 2;
 
 export interface BackupFile extends AppData {
   app: typeof BACKUP_APP;
@@ -67,20 +82,64 @@ function parseWord(raw: unknown, where: string, errors: string[]): Word | null {
     wrongExamples: strArr(raw.wrongExamples),
     createdAt: isIso(raw.createdAt) ? raw.createdAt : now,
     updatedAt: isIso(raw.updatedAt) ? raw.updatedAt : now,
-    srs: {
-      box: Math.max(0, Math.floor(num(srs.box))),
-      correctCount: Math.max(0, Math.floor(num(srs.correctCount))),
-      incorrectCount: Math.max(0, Math.floor(num(srs.incorrectCount))),
-      lastReviewed: isIso(srs.lastReviewed) ? srs.lastReviewed : undefined,
-      nextReview: isIso(srs.nextReview) ? srs.nextReview : undefined,
-      lastBoxUpDay: optStr(srs.lastBoxUpDay),
-    },
+    srs: parseSrs(srs),
     source: SOURCES.find((s) => s === raw.source),
     generationStatus: GEN_STATUS.find((s) => s === raw.generationStatus),
     provider: optStr(raw.provider),
     model: optStr(raw.model),
     contentUpdatedAt: isIso(raw.contentUpdatedAt) ? raw.contentUpdatedAt : undefined,
   };
+}
+
+function parseCard(raw: unknown): FsrsCardData | undefined {
+  if (!isObj(raw) || !isIso(raw.due)) return undefined;
+  const state = Math.floor(num(raw.state, -1));
+  if (state < 0 || state > 3) return undefined;
+  return {
+    due: raw.due,
+    stability: Math.max(0, num(raw.stability)),
+    difficulty: Math.min(10, Math.max(0, num(raw.difficulty))),
+    elapsed_days: Math.max(0, num(raw.elapsed_days)),
+    scheduled_days: Math.max(0, num(raw.scheduled_days)),
+    learning_steps: Math.max(0, Math.floor(num(raw.learning_steps))),
+    reps: Math.max(0, Math.floor(num(raw.reps))),
+    lapses: Math.max(0, Math.floor(num(raw.lapses))),
+    state,
+    last_review: isIso(raw.last_review) ? raw.last_review : undefined,
+  };
+}
+
+function parseSrs(srs: Obj): SrsState {
+  const history = (Array.isArray(srs.history) ? srs.history : []).filter(isObj).flatMap((h): ReviewEntry[] => {
+    const before = parseCard(h.before);
+    const rating = Math.floor(num(h.rating));
+    if (!before || !isIso(h.at) || !str(h.sessionId) || rating < 1 || rating > 4) return [];
+    return [
+      {
+        at: h.at,
+        sessionId: str(h.sessionId),
+        rating: rating as ReviewRating,
+        state: Math.floor(num(h.state)),
+        stability: num(h.stability),
+        difficulty: num(h.difficulty),
+        scheduledDays: num(h.scheduledDays),
+        before,
+      },
+    ];
+  });
+  const parsed: SrsState = {
+    box: Math.max(0, Math.floor(num(srs.box))),
+    correctCount: Math.max(0, Math.floor(num(srs.correctCount))),
+    incorrectCount: Math.max(0, Math.floor(num(srs.incorrectCount))),
+    lastReviewed: isIso(srs.lastReviewed) ? srs.lastReviewed : undefined,
+    nextReview: isIso(srs.nextReview) ? srs.nextReview : undefined,
+    lastBoxUpDay: optStr(srs.lastBoxUpDay),
+    fsrs: parseCard(srs.fsrs),
+    history: history.length ? history : undefined,
+    migrated: srs.migrated === 'leitner' ? 'leitner' : undefined,
+  };
+  // Bản sao lưu của phiên bản Leitner cũ: ước lượng thẻ FSRS (xem fsrs.ts).
+  return migrateLeitnerSrs(parsed);
 }
 
 function parseGrammar(raw: unknown): GrammarData | undefined {
@@ -186,6 +245,7 @@ function parseSession(raw: unknown, where: string, errors: string[]): Session | 
       typed: optStr(a.typed),
       correct: a.correct === true,
       at: isIso(a.at) ? a.at : now,
+      rating: ([2, 3, 4] as const).find((r) => r === a.rating),
     }));
   return {
     id: str(raw.id),

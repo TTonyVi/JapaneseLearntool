@@ -13,6 +13,9 @@ import { pickWeakWords } from '../lib/review';
 import { createSession, scoreOf } from '../lib/session';
 import { matchesSearch } from '../lib/words';
 import { groupByDay } from '../lib/groupByDay';
+import { dueWords } from '../lib/dueLabel';
+import { isDue } from '../lib/srs';
+import { useNow } from '../useNow';
 
 interface Props {
   view: AppData; // dữ liệu ngữ pháp: words, sessions, attempts
@@ -35,6 +38,8 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
   const [generated, setGenerated] = useState<{ set: GrammarSet; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const now = useNow();
+  const dueNow = dueWords(points, now);
   const lessons = [...new Set(points.map((p) => p.grammar?.lesson).filter((l): l is string => !!l))].sort(
     (a, b) => a.localeCompare(b, 'vi', { numeric: true }),
   );
@@ -149,6 +154,18 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
               <button onClick={() => toggle(visible.map((p) => p.id), false)}>Bỏ chọn</button>
               <button
                 className="primary"
+                disabled={dueNow.length === 0}
+                title="Chọn các mẫu đang đến hạn ôn theo lịch FSRS"
+                onClick={() => {
+                  setChosen(new Set(dueNow.map((p) => p.id)));
+                  setLesson('');
+                  setFilter('');
+                  setGenerated(null);
+                }}
+              >
+                Chọn mẫu đến hạn ôn ({dueNow.length})
+              </button>
+              <button
                 title="Bốc ngẫu nhiên 7 mẫu trong nhóm sai nhiều nhất và ít được ôn nhất"
                 onClick={() => {
                   setChosen(new Set(pickWeakWords(points, 7, Math.random).map((p) => p.id)));
@@ -172,7 +189,11 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
                       onChange={(e) => toggle(group.items.map((p) => p.id), e.target.checked)}
                     />
                     <strong>{group.label}</strong>{' '}
-                    <span className="muted small">· {group.items.length} mẫu (chọn cả ngày)</span>
+                    <span className="muted small">
+                      · {group.items.length} mẫu đã thêm (chọn cả ngày)
+                      {group.items.some((p) => isDue(p.srs, now)) &&
+                        ` · ${group.items.filter((p) => isDue(p.srs, now)).length} đến hạn ôn`}
+                    </span>
                   </label>
                   <ul className="plain">
                     {group.items.map((p) => (
@@ -180,6 +201,7 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
                         <label className="inline">
                           <input type="checkbox" checked={chosen.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />
                           <span className="jp">{p.text}</span> <span className="muted">{p.meaning}</span>
+                          {isDue(p.srs, now) && <span className="due-badge">đến hạn</span>}
                         </label>
                       </li>
                     ))}

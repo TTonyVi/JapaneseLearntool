@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppData, Session, Word } from './types';
 import { isGrammarType } from './types';
 import { createIdbRepo, type Repo } from './storage/idb';
-import { applyAnswer } from './lib/srs';
-import { advance, answerCurrent } from './lib/session';
+import { countAnswer } from './lib/srs';
+import { scheduleReview } from './lib/fsrs';
+import { migrateToFsrs } from './storage/migrate';
+import { advance, answerCurrent, rateAnswer, wordGrade } from './lib/session';
 
 const EMPTY: AppData = { words: [], sessions: [], attempts: [] };
 
@@ -12,6 +14,8 @@ export function useAppData() {
   const [raw, setData] = useState<AppData>(EMPTY);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Thông báo sau khi chuyển dữ liệu cũ sang FSRS (kèm bản sao lưu đã lưu trong trình duyệt). */
+  const [migration, setMigration] = useState<{ count: number; backupJson: string } | null>(null);
   const dataRef = useRef<AppData>(EMPTY);
   dataRef.current = raw;
 
@@ -38,7 +42,11 @@ export function useAppData() {
     createIdbRepo()
       .then(async (repo) => {
         repoRef.current = repo;
-        setData(await repo.loadAll());
+        const loaded = await repo.loadAll();
+        // Chuyển lịch Leitner cũ sang FSRS (sao lưu trước, không xóa gì).
+        const m = await migrateToFsrs(repo, loaded);
+        if (m.count > 0 && m.backupJson) setMigration({ count: m.count, backupJson: m.backupJson });
+        setData({ ...loaded, words: m.words });
         setReady(true);
       })
       .catch((e: unknown) => {
@@ -96,18 +104,48 @@ export function useAppData() {
       if (!out.attempt) return;
       const attempt = out.attempt;
       const current = dataRef.current.words.find((w) => w.id === attempt.wordId);
-      const updated: Word | undefined = current && !attempt.retry
-        ? { ...current, srs: applyAnswer(current.srs, attempt.correct, now) }
-        : undefined;
+      // Câu lần đầu: thống kê đúng/sai, rồi (tính lại) một lần ôn FSRS duy nhất cho từ này trong bài.
+      const grade = wordGrade(out.session, attempt.wordId);
+      const updated: Word | undefined =
+        current && !attempt.retry && grade
+          ? { ...current, srs: scheduleReview(countAnswer(current.srs, attempt.correct), grade, out.session.id, now) }
+          : undefined;
       setData((d) => ({
         words: updated ? d.words.map((w) => (w.id === updated.id ? updated : w)) : d.words,
         sessions: [...d.sessions.filter((s) => s.id !== out.session.id), out.session],
         attempts: [...d.attempts, attempt],
       }));
       void persist(async (r) => {
+        // Ghi từ trước: nếu bị gián đoạn giữa chừng thì lần ghi lại tính lại đúng một lần ôn (không trùng).
+        if (updated) await r.putWords([updated]);
         await r.putSession(out.session);
         await r.addAttempts([attempt]);
+      });
+    },
+    [persist],
+  );
+
+  /** Người học tự đánh giá (Khó/Tốt/Dễ) cho câu vừa trả lời đúng: tính lại lần ôn của từ trong bài này. */
+  const rate = useCallback(
+    (session: Session, questionId: string, rating: 2 | 3 | 4) => {
+      const now = new Date();
+      const rated = rateAnswer(session, questionId, rating, now);
+      if (rated === session) return;
+      const q = rated.questions.find((x) => x.id === questionId);
+      const current = q && dataRef.current.words.find((w) => w.id === q.wordId);
+      const grade = q && wordGrade(rated, q.wordId);
+      const updated: Word | undefined =
+        current && q && q.retryOf === undefined && grade
+          ? { ...current, srs: scheduleReview(current.srs, grade, rated.id, now) }
+          : undefined;
+      setData((d) => ({
+        ...d,
+        words: updated ? d.words.map((w) => (w.id === updated.id ? updated : w)) : d.words,
+        sessions: [...d.sessions.filter((s) => s.id !== rated.id), rated],
+      }));
+      void persist(async (r) => {
         if (updated) await r.putWords([updated]);
+        await r.putSession(rated);
       });
     },
     [persist],
@@ -137,6 +175,9 @@ export function useAppData() {
     removeWord,
     saveSession,
     answer,
+    rate,
+    migration,
+    dismissMigration: () => setMigration(null),
     next,
     replaceAll,
   };

@@ -8,7 +8,19 @@ export interface Repo {
   addAttempts(attempts: Attempt[]): Promise<void>;
   /** Thay toàn bộ dữ liệu bằng `data` trong một transaction. */
   replaceAll(data: AppData): Promise<void>;
+  /** Lưu một bản sao dữ liệu (dạng JSON) trước khi chuyển đổi; chỉ giữ vài bản mới nhất. */
+  saveBackup(reason: string, json: string, now?: Date): Promise<void>;
+  latestBackup(): Promise<StoredBackup | undefined>;
 }
+
+export interface StoredBackup {
+  id: string;
+  createdAt: string;
+  reason: string;
+  json: string;
+}
+
+const KEEP_BACKUPS = 3;
 
 const STORES = ['words', 'sessions', 'attempts'] as const;
 type StoreName = (typeof STORES)[number];
@@ -30,9 +42,12 @@ function done(tx: IDBTransaction): Promise<void> {
 
 export function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(name, 1);
+    const open = indexedDB.open(name, 2);
     open.onupgradeneeded = () => {
-      for (const s of STORES) open.result.createObjectStore(s, { keyPath: 'id' });
+      // Nâng cấp từ phiên bản 1: giữ nguyên các kho cũ, chỉ thêm kho sao lưu.
+      for (const s of [...STORES, 'backups']) {
+        if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s, { keyPath: 'id' });
+      }
     };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
@@ -63,6 +78,25 @@ export async function createIdbRepo(name = 'japanese-vocab-trainer'): Promise<Re
     },
     putSession: (s) => putAll('sessions', [s]),
     addAttempts: (a) => putAll('attempts', a),
+    async saveBackup(reason, json, now = new Date()) {
+      const tx = db.transaction('backups', 'readwrite');
+      const os = tx.objectStore('backups');
+      const entry: StoredBackup = { id: now.toISOString(), createdAt: now.toISOString(), reason, json };
+      os.put(entry);
+      const all = (await req(os.getAll())) as StoredBackup[];
+      all
+        .concat(entry)
+        .filter((b, idx, arr) => arr.findIndex((x) => x.id === b.id) === idx)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(KEEP_BACKUPS)
+        .forEach((b) => os.delete(b.id));
+      await done(tx);
+    },
+    async latestBackup() {
+      const tx = db.transaction('backups', 'readonly');
+      const all = (await req(tx.objectStore('backups').getAll())) as StoredBackup[];
+      return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    },
     async replaceAll(data) {
       const tx = db.transaction([...STORES], 'readwrite');
       for (const s of STORES) tx.objectStore(s).clear();

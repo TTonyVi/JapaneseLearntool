@@ -19,9 +19,9 @@ const openBrowser = () =>
     setTimeout(resolve, 3000);
   });
 
-async function alive() {
+async function alive(url = URL) {
   try {
-    const r = await fetch(URL, { signal: AbortSignal.timeout(1500) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
     return r.ok;
   } catch {
     return false;
@@ -29,29 +29,22 @@ async function alive() {
 }
 
 if (hidden) {
-  // Đã chạy ngầm từ trước thì chỉ mở trình duyệt.
-  if (await alive()) {
-    await openBrowser();
-    process.exit(0);
-  }
-  const log = openSync(join(root, '.app.log'), 'a');
-  // Chạy node trực tiếp (không qua npm.cmd/cmd.exe) để không có cửa sổ console nào xuất hiện.
-  const jobs = [
-    ['--env-file-if-exists=.env', 'server/index.mjs'],
-    [join('node_modules', 'vite', 'bin', 'vite.js'), '--port', '5173', '--strictPort'],
-  ];
-  for (const args of jobs) {
-    const child = spawn(process.execPath, args, {
-      cwd: root,
-      detached: true,
-      windowsHide: true,
-      stdio: ['ignore', log, log],
-    });
-    child.unref();
-  }
-  for (let i = 0; i < 60; i++) {
-    if (await alive()) break;
-    await new Promise((r) => setTimeout(r, 500));
+  const apiUp = await alive('http://127.0.0.1:8787/api/status');
+  const webUp = await alive(URL);
+  // Đã chạy đủ thì chỉ mở trình duyệt; thiếu thành phần nào thì chỉ khởi động lại thành phần đó.
+  if (!apiUp || !webUp) {
+    const log = openSync(join(root, '.app.log'), 'a');
+    const jobs = [];
+    if (!apiUp) jobs.push([join('scripts', 'run-api.mjs')]);
+    if (!webUp) jobs.push([join('node_modules', 'vite', 'bin', 'vite.js'), '--port', '5173', '--strictPort']);
+    // Chạy node trực tiếp (không qua npm.cmd/cmd.exe) để không có cửa sổ console nào xuất hiện.
+    for (const args of jobs) {
+      spawn(process.execPath, args, { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
+    }
+    for (let i = 0; i < 60; i++) {
+      if ((await alive(URL)) && (await alive('http://127.0.0.1:8787/api/status'))) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
   }
   await openBrowser();
   process.exit(0);

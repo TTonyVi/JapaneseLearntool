@@ -10,6 +10,7 @@ import type {
 import { GRAMMAR_QUESTION_TYPES } from '../types';
 import { shuffle, shuffleSpread, type Rng } from './shuffle';
 import { createWord } from './words';
+import { patternLabel, senseReference } from './patternLabel';
 import { latestWrongAttempts } from './quizGen';
 
 const JAPANESE = /[぀-ヿ一-鿿]/;
@@ -122,6 +123,9 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
   const g = point.grammar ?? emptyGrammarData();
   const { rng } = ctx;
   const pattern = point.text;
+  // Mẫu nhiều nghĩa: không hỏi bằng tên + số mà đặt vào một câu hoàn chỉnh để xác định đúng nghĩa.
+  const label = patternLabel(point);
+  const ref = senseReference(point);
 
   switch (type) {
     case 'g_meaning': {
@@ -132,8 +136,8 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         point,
         type,
-        `「${pattern}」の意味として最も適切なものはどれですか。`,
-        'Chọn ý nghĩa đúng của mẫu ngữ pháp.',
+        ref ? `「${ref.ja}」の「${label}」の意味として最も適切なものはどれですか。` : `「${pattern}」の意味として最も適切なものはどれですか。`,
+        ref ? 'Mẫu này có nhiều nghĩa: chọn nghĩa đúng trong câu trên.' : 'Chọn ý nghĩa đúng của mẫu ngữ pháp.',
         point.meaning.trim(),
         pick(point.meaning.trim(), g.meaningWrongs, pool, rng),
         rng,
@@ -145,8 +149,10 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         point,
         type,
-        `「${cp.base}」に「${pattern}」を付けるとき、正しい形はどれですか。`,
-        'Chọn dạng kết hợp đúng.',
+        ref
+          ? `「${ref.ja}」と同じ使い方の「${label}」を「${cp.base}」に付けるとき、正しい形はどれですか。`
+          : `「${cp.base}」に「${pattern}」を付けるとき、正しい形はどれですか。`,
+        ref ? 'Mẫu này có nhiều nghĩa: chọn dạng kết hợp đúng cho cách dùng như trong câu trên.' : 'Chọn dạng kết hợp đúng.',
         cp.correct,
         pick(cp.correct, cp.wrongs, [], rng, isJapanese),
         rng,
@@ -178,8 +184,10 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         view,
         type,
-        `次のうち、「${pattern}」の使い方として最も自然な文はどれですか。`,
-        'Chọn câu dùng mẫu ngữ pháp đúng và tự nhiên nhất.',
+        ref
+          ? `「${ref.ja}」と同じ意味・用法の「${label}」を使った文として、最も自然なものはどれですか。`
+          : `次のうち、「${pattern}」の使い方として最も自然な文はどれですか。`,
+        ref ? 'Mẫu này có nhiều nghĩa: chọn câu dùng đúng nghĩa như trong câu trên.' : 'Chọn câu dùng mẫu ngữ pháp đúng và tự nhiên nhất.',
         ex.ja,
         pick(ex.ja, g.usageWrongs, pool, rng, isJapanese),
         rng,
@@ -191,8 +199,10 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         point,
         type,
-        `「${pattern}」と「${c.other}」の違いとして正しいものはどれですか。`,
-        'Chọn mô tả đúng về sự khác nhau giữa hai mẫu.',
+        ref
+          ? `「${ref.ja}」の「${label}」と「${c.other}」の違いとして正しいものはどれですか。`
+          : `「${pattern}」と「${c.other}」の違いとして正しいものはどれですか。`,
+        ref ? 'Mẫu này có nhiều nghĩa: so sánh cách dùng như trong câu trên.' : 'Chọn mô tả đúng về sự khác nhau giữa hai mẫu.',
         c.correct,
         pick(c.correct, c.wrongs, [], rng),
         rng,

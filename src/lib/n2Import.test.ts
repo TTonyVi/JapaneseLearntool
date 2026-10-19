@@ -61,4 +61,20 @@ describe('bộ ngữ pháp N2 có sẵn', () => {
     expect(questions).toHaveLength(10);
     expect(new Set(questions.map((q) => q.type))).toEqual(new Set(['g_fill', 'g_compare']));
   });
+  it('mẫu nhiều nghĩa được hỏi bằng một câu hoàn chỉnh, không bằng tên + số thứ tự', () => {
+    const multi = N2_GRAMMAR.filter((s) => /[①-⑳d]$/.test(s.text));
+    expect(multi.length).toBeGreaterThan(10);
+    const words = multi.map((s) => seedToWord(s, NOW));
+    const { questions } = generateGrammarQuiz(words, { allPoints: words, rng: seededRng(11) });
+    for (const q of questions.filter((x) => ['g_meaning', 'g_connection', 'g_usage', 'g_compare'].includes(x.type))) {
+      const ref = q.word.grammar!.showcase!;
+      expect(q.prompt).toContain(ref.ja);
+      expect(q.prompt).not.toMatch(/[①-⑳]|d/);
+    }
+    // Mẫu chỉ có một nghĩa giữ nguyên cách hỏi cũ.
+    const single = seedToWord(N2_GRAMMAR.find((s) => !/[①-⑳d]$/.test(s.text))!, NOW);
+    const q = generateGrammarQuiz([single], { allPoints: [single], rng: seededRng(2) }, ['g_meaning']).questions[0];
+    expect(q.prompt).toContain(single.text);
+    expect(q.prompt).not.toContain(single.grammar!.showcase!.ja);
+  });
 });

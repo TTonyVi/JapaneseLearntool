@@ -1,5 +1,5 @@
 import type { KanjiNote, Word } from '../types';
-import { MASTERED_BOX, isDue, hasBeenReviewed } from './srs';
+import { isDue, hasBeenReviewed, isMastered } from './srs';
 import { shuffle, type Rng } from './shuffle';
 
 /**
@@ -11,7 +11,7 @@ export function pickReviewWords(words: Word[], now: Date, max: number, rng: Rng)
     .filter((w) => isDue(w.srs, now))
     .sort((a, b) => (a.srs.nextReview ?? '').localeCompare(b.srs.nextReview ?? ''));
   const dueIds = new Set(due.map((w) => w.id));
-  const weak = words.filter((w) => !dueIds.has(w.id) && w.srs.incorrectCount > 0 && w.srs.box < MASTERED_BOX);
+  const weak = words.filter((w) => !dueIds.has(w.id) && w.srs.incorrectCount > 0 && !isMastered(w.srs));
   const fresh = words.filter((w) => !hasBeenReviewed(w.srs));
   const picked = [...due, ...shuffle(weak, rng), ...shuffle(fresh, rng)].slice(0, max);
   return shuffle(picked, rng);

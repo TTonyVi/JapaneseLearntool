@@ -1,4 +1,5 @@
 import type { Word } from '../types';
+import { patternLabel } from '../lib/patternLabel';
 
 const BLANK = '＿＿＿';
 const KANJI = /[一-鿿]/;
@@ -12,6 +13,10 @@ export function highlightTargets(word: Word): string[] {
   };
   add(word.text);
   add(word.example.form);
+  if (word.kind === 'grammar') {
+    add(patternLabel(word));
+    add(word.grammar?.showcase?.form);
+  }
   // Gốc từ cho động từ/tính từ đuôi る・う・い…: giúp bắt được dạng chia như 染みて, 至った.
   if (word.text.length >= 2 && /[るうくぐすつぬぶむい]$/.test(word.text)) {
     const stem = word.text.slice(0, -1);

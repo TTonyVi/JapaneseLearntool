@@ -37,7 +37,8 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean) : [];
-export const MAX_EXTRA_SENSES = 3;
+/** Mỗi từ giữ tối đa 2 nghĩa thông dụng nhất: nghĩa chính + 1 nghĩa phụ. */
+export const MAX_EXTRA_SENSES = 1;
 
 const PARTICLES = new Set('はがをにでとものへやか'.split(''));
 const HIRAGANA_CHAR = /[ぁ-ゟ]/;
@@ -104,11 +105,11 @@ export function validateAiItem(raw: unknown, expectedWord: string): AiValidation
   const extraSenses: Sense[] = [];
   if (raw.extraSenses !== undefined && raw.extraSenses !== null) {
     if (!Array.isArray(raw.extraSenses)) errors.push('"extraSenses" phải là mảng.');
-    else if (raw.extraSenses.length > MAX_EXTRA_SENSES) errors.push(`Tối đa ${MAX_EXTRA_SENSES} nghĩa phụ.`);
     else {
       const seenMeanings = new Set([meaning]);
       const seenExamples = new Set([exJa]);
-      raw.extraSenses.forEach((x, i) => {
+      // Mô hình xếp nghĩa phổ biến lên trước: nếu trả về thừa thì chỉ giữ nghĩa phụ đầu tiên, bỏ phần ít dùng.
+      raw.extraSenses.slice(0, MAX_EXTRA_SENSES).forEach((x, i) => {
         const where = `extraSenses[${i}]`;
         if (!isObj(x)) return errors.push(`${where} không phải đối tượng.`);
         const m = text(x.vietnameseMeaning);

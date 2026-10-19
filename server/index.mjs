@@ -85,6 +85,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Lỗi bất ngờ ngoài luồng xử lý yêu cầu: ghi lại (không ghi nội dung nhạy cảm) và tiếp tục phục vụ.
+process.on('uncaughtException', (e) => console.error('Lỗi chưa bắt:', e instanceof Error ? e.name : 'unknown'));
+process.on('unhandledRejection', (e) => console.error('Promise bị từ chối:', e instanceof Error ? e.name : 'unknown'));
+
 server.listen(PORT, HOST, () => {
   const configured = Boolean(process.env.GEMINI_API_KEY);
   console.log(`API cục bộ: http://${HOST}:${PORT} · model: ${model()} · khóa API: ${configured ? 'đã cấu hình' : 'CHƯA cấu hình'}`);

@@ -175,6 +175,16 @@ describe('multi-sense words', () => {
     wrongUsageSentences: ['彼は電車に至らず乗った。', 'この本は面白さに至らず売れた。'],
   };
 
+  it('keeps at most one extra sense (the most common) and drops the rest', () => {
+    const second = { ...extra, vietnameseMeaning: 'nghĩa hiếm gặp', exampleSentenceJa: '話し合いは染みず終わった。', exampleFormInSentence: '染みず' };
+    const r = validateAiItem({ ...goodItem(), extraSenses: [extra, second, second, second] }, '染みる');
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.content.extraSenses).toHaveLength(1);
+      expect(r.content.extraSenses[0].meaning).toBe(extra.vietnameseMeaning);
+    }
+  });
+
   it('accepts valid extra senses and rejects duplicates / bad examples', () => {
     const ok = validateAiItem({ ...goodItem(), extraSenses: [{ ...extra, exampleSentenceJa: '話し合いは染みず終わった。', exampleFormInSentence: '染みず' }] }, '染みる');
     expect(ok.ok).toBe(true);
