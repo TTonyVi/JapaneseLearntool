@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
 import type { AppApi } from '../useAppData';
-import type { QuizMode, Session, Word } from '../types';
+import type { QuestionType, QuizMode, Session, Word } from '../types';
 import { QUESTION_TYPES, QUESTION_TYPE_LABEL, type VocabQuestionType } from '../types';
 import { QuestionTypePicker } from './QuestionTypePicker';
-import { generatePractice, generateQuiz, type GeneratedSet } from '../lib/quizGen';
-import { pickReviewWords, pickWeakWords } from '../lib/review';
+import { generatePractice, generateQuiz, latestWrongAttempts, type GeneratedSet } from '../lib/quizGen';
+import { REVIEW_PRESELECT, defaultSelection, reviewReason, sourcePool, type QuizSource } from '../lib/quizSource';
 import { createSession, scoreOf } from '../lib/session';
-import { isDue, wordStatus } from '../lib/srs';
+import { isDue } from '../lib/srs';
 import { dueWords } from '../lib/dueLabel';
 import { matchesSearch } from '../lib/words';
 import { groupByDay } from '../lib/groupByDay';
 import { hasContent } from '../lib/aiContent';
 import { fetchAiStatus, generateDrafts, type AiFailure, type AiStatus } from '../ai/client';
 
-export type QuizSource = 'review' | 'due' | 'new' | 'all' | 'favorites' | 'manual' | 'wrong';
+export type { QuizSource };
+
+const REASON_LABEL = { due: 'đến hạn', weak: 'hay sai', new: 'mới' } as const;
 
 const SOURCE_LABEL: Record<QuizSource, string> = {
   review: 'Ôn tập thông minh (đến hạn + hay sai, rồi từ mới)',
@@ -37,14 +39,18 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
   const { words: allWords, attempts, sessions } = api.data;
   // Chỉ các từ đã có nội dung (đã tạo/nhập đủ nghĩa và ví dụ) mới xuất hiện để luyện tập.
   const words = allWords.filter(hasContent);
-  const [source, setSource] = useState<QuizSource>(preset ?? 'manual');
+  const initialSource = preset ?? 'manual';
+  const [source, setSource] = useState<QuizSource>(initialSource);
   const [mode, setMode] = useState<QuizMode>('jlpt');
   const [types, setTypes] = useState<Set<VocabQuestionType>>(new Set(QUESTION_TYPES));
-  const [max, setMax] = useState(6);
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [chosen, setChosen] = useState<Set<string>>(() =>
+    defaultSelection(initialSource, sourcePool(initialSource, words, new Date(), attempts)),
+  );
   const [generated, setGenerated] = useState<{ set: GeneratedSet; wordCount: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  // Chỉ hiện các từ đang đến hạn ôn để chọn nhanh những từ muốn ôn ngay.
+  const [dueOnly, setDueOnly] = useState(false);
   // Sửa nhanh các câu bị bỏ qua bằng AI ngay tại màn xem trước.
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [fixBusy, setFixBusy] = useState(false);
@@ -53,6 +59,12 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
   const [fixFatal, setFixFatal] = useState<string | null>(null);
   const [regen, setRegen] = useState(false);
   const aiReady = !!aiStatus?.configured;
+  // Mọi nguồn (trừ "câu đã sai") đều hiện toàn bộ từ của nguồn đó để người học xem và chọn.
+  const pool = sourcePool(source, words, new Date(), attempts);
+  // Nguồn "câu đã sai": các loại câu mà lần làm gần nhất vẫn sai, theo từng từ.
+  const wrongTypes = new Map<string, QuestionType[]>();
+  for (const a of latestWrongAttempts(attempts)) wrongTypes.set(a.wordId, [...(wrongTypes.get(a.wordId) ?? []), a.type]);
+  const visibleWords = pool.filter((w) => (!dueOnly || isDue(w.srs, new Date())) && matchesSearch(w, filter));
 
   useEffect(() => {
     let alive = true;
@@ -102,29 +114,29 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
     setError(null);
     const now = new Date();
     const ctx = { allWords, mode, rng: Math.random };
-    const limit = Math.max(1, Math.min(20, Math.floor(max) || 1));
     let selected: Word[] = [];
     let set: GeneratedSet;
     if (source === 'wrong') {
-      set = generatePractice(attempts.filter((a) => (types as Set<string>).has(a.type)), words, ctx, limit * 5);
+      // Chỉ các câu sai của những từ đã tick, thuộc các loại câu đang bật.
+      const picked = attempts.filter((a) => chosen.has(a.wordId) && (types as Set<string>).has(a.type));
+      set = generatePractice(picked, words, ctx, Number.MAX_SAFE_INTEGER);
       selected = words.filter((w) => set.questions.some((q) => q.wordId === w.id));
     } else {
-      if (source === 'review') selected = pickReviewWords(words, now, limit, Math.random);
-      else if (source === 'due') selected = dueWords(words, now).slice(0, limit);
-      else if (source === 'new') selected = words.filter((w) => wordStatus(w.srs, now) === 'new').slice(0, limit);
-      else if (source === 'favorites') selected = words.filter((w) => w.favorite).slice(0, limit);
-      else if (source === 'manual') selected = words.filter((w) => chosen.has(w.id));
-      else selected = pickReviewWords(words, now, words.length, Math.random).slice(0, limit);
+      selected = sourcePool(source, words, now).filter((w) => chosen.has(w.id));
       set = generateQuiz(selected, ctx, QUESTION_TYPES.filter((t) => types.has(t)));
     }
     if (selected.length === 0) {
       setGenerated(null);
       setError(
-        source === 'wrong'
+        source === 'wrong' && pool.length === 0
           ? 'Chưa có câu nào làm sai gần đây để luyện lại.'
-          : source === 'due'
-            ? 'Hiện chưa có từ nào đến hạn ôn. Thử lại sau, hoặc chọn "Ôn tập thông minh".'
-            : 'Không có từ nào phù hợp với lựa chọn này. Hãy thêm từ hoặc đổi nguồn từ.',
+          : source === 'wrong' && chosen.size > 0
+            ? 'Các từ đã tick không còn câu sai thuộc loại câu đang bật. Hãy bật thêm loại câu hoặc tick từ khác.'
+            : pool.length === 0
+            ? source === 'due'
+              ? 'Hiện chưa có từ nào đến hạn ôn. Thử lại sau, hoặc chọn "Ôn tập thông minh".'
+              : 'Không có từ nào thuộc nguồn này. Hãy thêm từ hoặc đổi nguồn từ.'
+            : 'Hãy tick ít nhất một từ trong danh sách.',
       );
       return;
     }
@@ -136,6 +148,31 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
     if (preset) generate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const toggleWords = (items: Word[], on: boolean) => {
+    const n = new Set(chosen);
+    items.forEach((w) => (on ? n.add(w.id) : n.delete(w.id)));
+    setChosen(n);
+    setGenerated(null);
+  };
+
+  const renderItem = (w: Word) => {
+    const now = new Date();
+    const reason = source === 'review' ? reviewReason(w, now) : source !== 'wrong' && isDue(w.srs, now) ? 'due' : null;
+    return (
+      <li key={w.id}>
+        <label className="inline">
+          <input type="checkbox" checked={chosen.has(w.id)} onChange={(e) => toggleWords([w], e.target.checked)} />
+          <span className="jp">{w.text}</span> <span className="muted">{w.meaning}</span>
+          {reason && <span className={`due-badge ${reason}`}>{REASON_LABEL[reason]}</span>}
+          {reason === 'weak' && <span className="muted small"> (sai {w.srs.incorrectCount} lần)</span>}
+          {source === 'wrong' && (
+            <span className="muted small"> · câu sai: {(wrongTypes.get(w.id) ?? []).map((t) => QUESTION_TYPE_LABEL[t]).join(', ')}</span>
+          )}
+        </label>
+      </li>
+    );
+  };
 
   const start = () => {
     if (!generated || generated.set.questions.length === 0) return;
@@ -192,7 +229,14 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
               </label>
               <label>
                 Nguồn từ
-                <select value={source} onChange={(e) => { setSource(e.target.value as QuizSource); setGenerated(null); }}>
+                <select value={source} onChange={(e) => {
+                    const next = e.target.value as QuizSource;
+                    setSource(next);
+                    setChosen(defaultSelection(next, sourcePool(next, words, new Date(), attempts)));
+                    setDueOnly(false);
+                    setFilter('');
+                    setGenerated(null);
+                  }}>
                   {(Object.keys(SOURCE_LABEL) as QuizSource[]).map((s) => (
                     <option key={s} value={s}>
                       {SOURCE_LABEL[s]}
@@ -201,12 +245,6 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                   ))}
                 </select>
               </label>
-              {source !== 'manual' && (
-                <label>
-                  Số từ tối đa (mỗi từ tối đa 5 câu)
-                  <input type="number" min={1} max={20} value={max} onChange={(e) => setMax(Number(e.target.value))} />
-                </label>
-              )}
             </div>
             <QuestionTypePicker
               all={QUESTION_TYPES}
@@ -216,7 +254,7 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                 setGenerated(null);
               }}
             />
-            {source === 'manual' && (
+            {pool.length > 0 && (
               <div>
                 <div className="row">
                   <input
@@ -228,83 +266,71 @@ export function QuizSetup({ api, preset, onStart, onResume, onEditWord }: Props)
                   />
                 </div>
                 <div className="row">
+                  {source === 'manual' && (
                   <button
                     className="primary"
                     disabled={dueWords(words, new Date()).length === 0}
                     title="Chọn các từ đang đến hạn ôn theo lịch FSRS"
                     onClick={() => {
                       setChosen(new Set(dueWords(words, new Date()).map((w) => w.id)));
+                      setDueOnly(true);
                       setFilter('');
                       setGenerated(null);
                     }}
                   >
                     Chọn từ đến hạn ôn ({dueWords(words, new Date()).length})
                   </button>
-                  <button onClick={() => { setChosen(new Set(words.map((w) => w.id))); setGenerated(null); }}>Chọn tất cả</button>
-                  <button onClick={() => { setChosen(new Set()); setGenerated(null); }}>Bỏ chọn</button>
-                  <button
-                    disabled={words.length === 0}
-                    title="Bốc ngẫu nhiên 7 từ trong nhóm sai nhiều nhất và ít được ôn nhất"
-                    onClick={() => {
-                      setChosen(new Set(pickWeakWords(words, 7, Math.random).map((w) => w.id)));
-                      setGenerated(null);
-                    }}
-                  >
-                    Chọn ngẫu nhiên 7 từ yếu nhất
+                  )}
+                  <button onClick={() => { setChosen(new Set(visibleWords.map((w) => w.id))); setGenerated(null); }}>
+                    Chọn tất cả{dueOnly ? ` (${visibleWords.length} từ đến hạn)` : ''}
                   </button>
-                  <span className="muted small">Đã chọn {chosen.size}/{words.length} từ</span>
+                  <button onClick={() => { setChosen(new Set()); setGenerated(null); }}>Bỏ chọn</button>
+                  <span className="muted small">Đã chọn {chosen.size}/{pool.length} từ</span>
                 </div>
+                {dueOnly && (
+                  <p className="notice">
+                    Đang chỉ hiện {visibleWords.length} từ đến hạn ôn. Bỏ tick những từ chưa muốn ôn.{' '}
+                    <button className="link" onClick={() => setDueOnly(false)}>Hiện tất cả {words.length} từ</button>
+                  </p>
+                )}
               </div>
             )}
-            {source === 'manual' && (
+            {pool.length > 0 && (
               <div className="check-list">
-                {groupByDay(words.filter((w) => matchesSearch(w, filter))).map((group) => {
-                  const allChosen = group.items.every((w) => chosen.has(w.id));
-                  return (
+                {source === 'review' || source === 'wrong' ? (
+                  <ul className="plain">{visibleWords.map(renderItem)}</ul>
+                ) : (
+                  groupByDay(visibleWords).map((group) => (
                     <div key={group.day} className="day-group">
                       <label className="inline day-head">
                         <input
                           type="checkbox"
-                          checked={allChosen}
-                          onChange={(e) => {
-                            const n = new Set(chosen);
-                            group.items.forEach((w) => (e.target.checked ? n.add(w.id) : n.delete(w.id)));
-                            setChosen(n);
-                            setGenerated(null);
-                          }}
+                          checked={group.items.every((w) => chosen.has(w.id))}
+                          onChange={(e) => toggleWords(group.items, e.target.checked)}
                         />
                         <strong>{group.label}</strong>{' '}
                         <span className="muted small">
-                          · {group.items.length} từ đã thêm (chọn cả ngày)
+                          · {group.items.length} từ (chọn cả ngày)
                           {group.items.some((w) => isDue(w.srs, new Date())) &&
                             ` · ${group.items.filter((w) => isDue(w.srs, new Date())).length} đến hạn ôn`}
                         </span>
                       </label>
-                      <ul className="plain">
-                {group.items.map((w) => (
-                  <li key={w.id}>
-                    <label className="inline">
-                      <input
-                        type="checkbox"
-                        checked={chosen.has(w.id)}
-                        onChange={(e) => {
-                          const n = new Set(chosen);
-                          if (e.target.checked) n.add(w.id);
-                          else n.delete(w.id);
-                          setChosen(n);
-                          setGenerated(null);
-                        }}
-                      />
-                      <span className="jp">{w.text}</span> <span className="muted">{w.meaning}</span>
-                      {isDue(w.srs, new Date()) && <span className="due-badge">đến hạn</span>}
-                    </label>
-                  </li>
-                ))}
-                      </ul>
+                      <ul className="plain">{group.items.map(renderItem)}</ul>
                     </div>
-                  );
-                })}
+                  ))
+                )}
               </div>
+            )}
+            {source === 'review' && pool.length > 0 && (
+              <p className="muted small">
+                Thứ tự ưu tiên: từ đến hạn → từ hay sai chưa thuộc → từ mới. Đã tick sẵn {Math.min(REVIEW_PRESELECT, pool.length)} từ đầu; bạn có thể tick thêm hoặc bỏ bớt.
+              </p>
+            )}
+            {source === 'new' && pool.length > REVIEW_PRESELECT && (
+              <p className="muted small">Đã tick sẵn {REVIEW_PRESELECT}/{pool.length} từ mới để bài không quá dài; bạn có thể tick thêm hoặc bấm "Chọn tất cả".</p>
+            )}
+            {source === 'all' && (
+              <p className="muted small">Chưa tick sẵn từ nào để tránh bài quá dài; hãy tick các từ muốn ôn hoặc bấm "Chọn tất cả".</p>
             )}
             <div className="row">
               <button className="primary" onClick={generate}>{generated ? 'Tạo lại (xáo trộn mới)' : 'Tạo bộ câu hỏi'}</button>

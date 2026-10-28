@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppData, Session } from '../types';
 import { GRAMMAR_QUESTION_TYPES, QUESTION_TYPE_LABEL, type GrammarQuestionType } from '../types';
 import { QuestionTypePicker } from './QuestionTypePicker';
@@ -9,7 +9,6 @@ import {
   type GrammarSet,
 } from '../lib/grammar';
 import { latestWrongAttempts } from '../lib/quizGen';
-import { pickWeakWords } from '../lib/review';
 import { createSession, scoreOf } from '../lib/session';
 import { matchesSearch } from '../lib/words';
 import { groupByDay } from '../lib/groupByDay';
@@ -34,16 +33,25 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [lesson, setLesson] = useState('');
+  // Chỉ hiện các mẫu đang đến hạn ôn để chọn nhanh những mẫu muốn ôn ngay.
+  const [dueOnly, setDueOnly] = useState(false);
   const [types, setTypes] = useState<Set<GrammarQuestionType>>(new Set(GRAMMAR_QUESTION_TYPES));
   const [generated, setGenerated] = useState<{ set: GrammarSet; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Phần xem trước / lỗi nằm dưới danh sách dài: cuộn tới để người học thấy kết quả của nút vừa bấm.
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (generated || error) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [generated, error]);
 
   const now = useNow();
   const dueNow = dueWords(points, now);
   const lessons = [...new Set(points.map((p) => p.grammar?.lesson).filter((l): l is string => !!l))].sort(
     (a, b) => a.localeCompare(b, 'vi', { numeric: true }),
   );
-  const visible = points.filter((p) => (!lesson || p.grammar?.lesson === lesson) && matchesSearch(p, filter));
+  const visible = points.filter(
+    (p) => (!dueOnly || isDue(p.srs, now)) && (!lesson || p.grammar?.lesson === lesson) && matchesSearch(p, filter),
+  );
 
   const active = view.sessions
     .filter((s) => s.status === 'active')
@@ -76,6 +84,9 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
       setError('Chưa có câu ngữ pháp nào làm sai gần đây để luyện lại.');
       return;
     }
+    // Tick các mẫu có câu sai để thấy rõ bài luyện lại gồm những mẫu nào.
+    setChosen(new Set([...set.questions, ...set.skipped].map((q) => q.wordId)));
+    setDueOnly(false);
     setGenerated({ set, count: new Set(set.questions.map((q) => q.wordId)).size });
   };
 
@@ -150,7 +161,9 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
               }}
             />
             <div className="row">
-              <button onClick={() => toggle(visible.map((p) => p.id), true)}>Chọn tất cả{lesson ? ` (${lesson})` : ''}</button>
+              <button onClick={() => toggle(visible.map((p) => p.id), true)}>
+                Chọn tất cả{dueOnly ? ` (${visible.length} mẫu đến hạn)` : lesson ? ` (${lesson})` : ''}
+              </button>
               <button onClick={() => toggle(visible.map((p) => p.id), false)}>Bỏ chọn</button>
               <button
                 className="primary"
@@ -158,6 +171,7 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
                 title="Chọn các mẫu đang đến hạn ôn theo lịch FSRS"
                 onClick={() => {
                   setChosen(new Set(dueNow.map((p) => p.id)));
+                  setDueOnly(true);
                   setLesson('');
                   setFilter('');
                   setGenerated(null);
@@ -165,20 +179,17 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
               >
                 Chọn mẫu đến hạn ôn ({dueNow.length})
               </button>
-              <button
-                title="Bốc ngẫu nhiên 7 mẫu trong nhóm sai nhiều nhất và ít được ôn nhất"
-                onClick={() => {
-                  setChosen(new Set(pickWeakWords(points, 7, Math.random).map((p) => p.id)));
-                  setGenerated(null);
-                }}
-              >
-                Chọn ngẫu nhiên 7 mẫu yếu nhất
-              </button>
               <button onClick={practiceWrong} disabled={wrongNow.length === 0}>
                 Luyện lại câu sai {wrongNow.length > 0 ? `(${wrongNow.length} câu)` : ''}
               </button>
               <span className="muted small">Đã chọn {chosen.size}/{points.length} mẫu</span>
             </div>
+            {dueOnly && (
+              <p className="notice">
+                Đang chỉ hiện {visible.length} mẫu đến hạn ôn. Bỏ tick những mẫu chưa muốn ôn.{' '}
+                <button className="link" onClick={() => setDueOnly(false)}>Hiện tất cả {points.length} mẫu</button>
+              </p>
+            )}
             <div className="check-list">
               {groupByDay(visible).map((group) => (
                 <div key={group.day} className="day-group">
@@ -214,6 +225,7 @@ export function GrammarPractice({ view, aiReady, fixBusy, onFix, onStart, onResu
             </div>
           </>
         )}
+        <div ref={resultRef} />
         {error && <p role="alert" className="error">{error}</p>}
       </section>
 

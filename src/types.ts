@@ -117,6 +117,12 @@ export interface Word {
   readingDistractors: string[];
   fillDistractors: string[];
   wrongExamples: string[];
+  /** Từ đồng nghĩa (đáp án đúng của câu hỏi đồng nghĩa) và các từ gây nhầm. */
+  synonym?: string;
+  /** Cách đọc hiragana và nghĩa tiếng Việt của từ đồng nghĩa (hiện trong phần giải thích). */
+  synonymReading?: string;
+  synonymMeaning?: string;
+  synonymDistractors?: string[];
   createdAt: string;
   updatedAt: string;
   srs: SrsState;
@@ -128,7 +134,7 @@ export interface Word {
   contentUpdatedAt?: string;
 }
 
-export type VocabQuestionType = 'meaning' | 'kanji' | 'reading' | 'fill' | 'usage';
+export type VocabQuestionType = 'meaning' | 'kanji' | 'reading' | 'fill' | 'usage' | 'synonym';
 export type GrammarQuestionType = 'g_meaning' | 'g_connection' | 'g_fill' | 'g_usage' | 'g_compare';
 export type QuestionType = VocabQuestionType | GrammarQuestionType;
 export type QuizMode = 'jlpt' | 'practical';
@@ -204,7 +210,7 @@ export interface AppData {
   attempts: Attempt[];
 }
 
-export const QUESTION_TYPES: VocabQuestionType[] = ['meaning', 'kanji', 'reading', 'fill', 'usage'];
+export const QUESTION_TYPES: VocabQuestionType[] = ['meaning', 'kanji', 'reading', 'fill', 'usage', 'synonym'];
 export const GRAMMAR_QUESTION_TYPES: GrammarQuestionType[] = ['g_meaning', 'g_connection', 'g_fill', 'g_usage', 'g_compare'];
 export const isGrammarType = (t: QuestionType): t is GrammarQuestionType => t.startsWith('g_');
 
@@ -214,6 +220,7 @@ export const QUESTION_TYPE_LABEL: Record<QuestionType, string> = {
   reading: 'Cách đọc hiragana',
   fill: 'Điền vào chỗ trống',
   usage: 'Cách dùng / ngữ cảnh',
+  synonym: 'Từ đồng nghĩa',
   g_meaning: 'Ngữ pháp: ý nghĩa',
   g_connection: 'Ngữ pháp: cách kết hợp',
   g_fill: 'Ngữ pháp: điền mẫu câu',

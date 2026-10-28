@@ -1,6 +1,7 @@
 import type { Attempt, Question, QuestionType, QuizMode, Sense, SkippedQuestion, VocabQuestionType, Word } from '../types';
 import { QUESTION_TYPES } from '../types';
 import { shuffle, shuffleSpread, type Rng } from './shuffle';
+import { matchesScript } from './script';
 
 /** Đáp án nhiễu Hán Việt dự phòng khi chưa có đủ dữ liệu từ các từ khác. */
 const HAN_VIET_POOL = [
@@ -223,7 +224,35 @@ function genFill(word: Word, ctx: GenContext): GenResult {
     sentence,
     ctx.mode === 'practical' && word.example.vi.trim() ? `Nghĩa: ${word.example.vi.trim()}` : 'Chọn từ phù hợp nhất điền vào chỗ trống.',
     form,
-    pickDistractors(form, word.fillDistractors, pool, ctx.rng, isJapanese),
+    // Đáp án nhiễu viết cùng kiểu chữ với đáp án đúng (không để bản toàn hiragana lộ đáp án).
+    pickDistractors(form, word.fillDistractors, pool, ctx.rng, (t) => isJapanese(t) && matchesScript(form, t)),
+    ctx.rng,
+  );
+}
+
+function genSynonym(word: Word, ctx: GenContext): GenResult {
+  const syn = word.synonym?.trim();
+  if (!syn) return skip(word, 'synonym', 'Chưa có từ đồng nghĩa. Hãy nhập tay hoặc tạo lại bằng AI.');
+  // Từ lấy bù từ danh sách của người dùng chỉ được dùng khi chắc chắn không đồng nghĩa: loại từ trùng nghĩa,
+  // từ là đồng nghĩa của từ đang hỏi (hoặc ngược lại), và từ có cùng từ đồng nghĩa với nó.
+  const related = (w: Word) =>
+    w.text === syn ||
+    w.synonym?.trim() === word.text ||
+    w.synonym?.trim() === syn ||
+    (!!w.meaning.trim() && w.meaning.trim() === word.meaning.trim());
+  const pool = others(word, ctx.allWords)
+    .filter((w) => !related(w))
+    .map((w) => ({
+      text: w.text,
+      note: w.meaning.trim() ? `「${w.text}」 nghĩa là «${w.meaning.trim()}», không đồng nghĩa với 「${word.text}」.` : undefined,
+    }));
+  return finish(
+    word,
+    'synonym',
+    `「${word.text}」と意味が最も近いものはどれですか。`,
+    'Chọn từ đồng nghĩa hoặc gần nghĩa nhất.',
+    syn,
+    pickDistractors(syn, (word.synonymDistractors ?? []).filter((t) => t !== word.text), pool, ctx.rng, (t) => isJapanese(t) && t !== word.text),
     ctx.rng,
   );
 }
@@ -259,6 +288,8 @@ export function generateQuestion(type: QuestionType, word: Word, ctx: GenContext
       return genFill(word, ctx);
     case 'usage':
       return genUsage(word, ctx);
+    case 'synonym':
+      return genSynonym(word, ctx);
     default:
       return skip(word, type, 'Loại câu hỏi ngữ pháp được tạo ở tab Ngữ pháp.', false);
   }
@@ -269,7 +300,7 @@ export interface GeneratedSet {
   skipped: SkippedQuestion[];
 }
 
-/** Sinh đủ 5 loại câu hỏi cho mỗi từ rồi trộn tất cả vào một bộ duy nhất. */
+/** Sinh đủ 6 loại câu hỏi cho mỗi từ rồi trộn tất cả vào một bộ duy nhất. */
 export function generateQuiz(words: Word[], ctx: GenContext, types: readonly VocabQuestionType[] = QUESTION_TYPES): GeneratedSet {
   const questions: Question[] = [];
   const skipped: SkippedQuestion[] = [];

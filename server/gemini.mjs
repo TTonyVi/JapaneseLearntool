@@ -39,6 +39,11 @@ export const RESPONSE_SCHEMA = obj({
             wrongUsageSentences: STRS,
           }),
         },
+        synonymJa: STR,
+        synonymReading: STR,
+        synonymMeaningVi: STR,
+        // Giới hạn cứng để model lite không bị lặp vô hạn ở danh sách này.
+        wrongSynonyms: { type: 'ARRAY', items: STR, maxItems: 3 },
         questions: {
           type: 'ARRAY',
           items: obj({
@@ -51,7 +56,7 @@ export const RESPONSE_SCHEMA = obj({
         },
         generationStatus: STR,
       },
-      ['word', 'readingHiragana', 'vietnameseMeaning', 'kanjiNotes', 'exampleSentenceJa', 'exampleSentenceVi', 'usageNoteVi', 'questions'],
+      ['word', 'readingHiragana', 'vietnameseMeaning', 'kanjiNotes', 'exampleSentenceJa', 'exampleSentenceVi', 'usageNoteVi', 'synonymJa', 'synonymReading', 'synonymMeaningVi', 'wrongSynonyms', 'questions'],
     ),
   },
 });
@@ -145,6 +150,9 @@ export function buildPrompt(words, repairNotes) {
     '     "wrongMeanings":[3 nghĩa tiếng Việt sai nhưng dễ nhầm, KHÔNG trùng với bất kỳ nghĩa nào của từ],',
     '     "wrongFillOptions":[3 từ/dạng tiếng Nhật sai khi điền vào chỗ trống của câu ví dụ này],',
     '     "wrongUsageSentences":[3 câu tiếng Nhật dùng từ sai nghĩa/sai ngữ cảnh]} ],',
+    '  "synonymJa": "<MỘT từ tiếng Nhật đồng nghĩa/gần nghĩa nhất với từ (nghĩa chính), thông dụng, khác từ gốc; nếu không có từ đồng nghĩa chắc chắn thì để chuỗi rỗng>",',
+    '  "synonymReading": "<cách đọc hiragana của synonymJa; rỗng nếu synonymJa rỗng>", "synonymMeaningVi": "<nghĩa tiếng Việt ngắn gọn của synonymJa>",',
+    '  "wrongSynonyms": [3 từ tiếng Nhật cùng loại từ (cùng dạng ngữ pháp) nhưng có nghĩa HOÀN TOÀN KHÁC từ gốc và synonymJa: không đồng nghĩa, không gần nghĩa, không trùng bất kỳ nghĩa nào của từ gốc, không phải biến thể/kính ngữ của nó. Chỉ chọn những từ mà người học chắc chắn không thể coi là đồng nghĩa; [] nếu synonymJa rỗng],',
     '  "questions": [ đúng 5 câu, mỗi loại một câu, type lần lượt là meaning, kanji, reading, fill, usage:',
     '    {"type":"...","questionText":"...","options":[{"id":"a","text":"..."},...4 đáp án, id duy nhất],',
     '     "correctOptionId":"a","explanationVi":"<giải thích ngắn bằng tiếng Việt>"} ],',
@@ -157,6 +165,7 @@ export function buildPrompt(words, repairNotes) {
     'QUAN TRỌNG: với câu "reading", "fill", "usage" mọi đáp án phải là tiếng Nhật (hiragana/câu tiếng Nhật), KHÔNG dùng tiếng Việt.',
     'QUAN TRỌNG: với câu "meaning" và mọi "wrongMeanings", đáp án phải là NGHĨA TIẾNG VIỆT ngắn gọn, TUYỆT ĐỐI không viết định nghĩa bằng tiếng Nhật.',
     'Với câu "usage": các đáp án là 4 câu tiếng Nhật; đáp án đúng là câu dùng từ tự nhiên, 3 câu còn lại dùng từ sai ngữ cảnh/sai kết hợp.',
+    'QUAN TRỌNG (fill và wrongFillOptions): đáp án nhiễu phải viết CÙNG KIỂU CHỮ với đáp án đúng, theo chính tả chuẩn (từ có kanji thì viết kanji + okurigana, vd 頼り / 担いで / 逆らって / 睨んで), TUYỆT ĐỐI không viết toàn hiragana cho từ vốn có kanji, và không dùng cách đọc thay cho từ. Ngoại lệ: từ tượng thanh/tượng hình (じわじわと, こつこつ, はっきり) vốn viết bằng kana thì giữ kana; với phó từ có kanji như 着々と, ưu tiên các phó từ có kanji khác (徐々に, 次々と, 刻々と, 黙々と).',
     'Với câu "fill": questionText là câu có chỗ trống ＿＿＿ và các đáp án là dạng đúng ngữ pháp để điền.',
     'Với câu "kanji": chỉ hỏi âm Hán Việt của một chữ kanji trong từ; nếu từ không có kanji, vẫn phải có đủ 5 loại nhưng hỏi về chữ gần nhất.',
     `Danh sách từ (JSON): ${JSON.stringify(words)}`,
@@ -201,6 +210,7 @@ async function generateOnce(p) {
           responseMimeType: 'application/json',
           responseSchema: kind === 'grammar' ? GRAMMAR_SCHEMA : RESPONSE_SCHEMA,
           temperature: 0.4,
+          maxOutputTokens: 16384,
         },
       }),
       signal: AbortSignal.timeout(timeoutMs),

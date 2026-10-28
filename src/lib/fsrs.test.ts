@@ -200,7 +200,7 @@ describe('grading a word inside a session', () => {
     const { words, session } = setup();
     let s = play(session);
     const own = s.answers.filter((a) => s.questions.find((q) => q.id === a.questionId)!.wordId === words[1].id);
-    expect(own.length).toBe(5);
+    expect(own.length).toBe(6);
     expect(wordGrade(s, words[1].id)).toBe(3);
     s = rateAnswer(s, own[0].questionId, 4);
     expect(wordGrade(s, words[1].id)).toBe(3); // còn câu chưa chọn "Dễ"

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyAiContent, hasContent, resolveForm, validateAiItem } from './aiContent';
 import { generateDrafts } from '../ai/client';
+import { buildExplanation } from './explain';
+import { matchesScript } from './script';
 import { createWord } from './words';
 import { seededRng as seeded } from './testRng';
 import { generateQuestion, generateQuiz, pickSense } from './quizGen';
@@ -302,5 +304,122 @@ describe('conjugated forms in example sentences', () => {
       expect(r.question.options.some((o) => /[぀-ヿ一-鿿]/.test(o))).toBe(false);
       expect(r.question.options).toHaveLength(4);
     }
+  });
+});
+
+describe('synonym question (loại thứ 6)', () => {
+  const base = createWord('延期', new Date(), {
+    reading: 'えんき',
+    meaning: 'hoãn',
+    example: { ja: '会議を来週に延期した。', vi: 'Hoãn họp sang tuần sau.' },
+    synonym: '先送り',
+    synonymDistractors: ['中止', '前倒し', '開催'],
+  });
+  const ctx = (words = [base]) => ({ allWords: words, mode: 'jlpt' as const, rng: seeded(3) });
+
+  it('builds a 4-option question with the synonym as the correct answer', () => {
+    const r = generateQuestion('synonym', base, ctx());
+    if (!('question' in r)) throw new Error('bị bỏ qua');
+    expect(r.question.prompt).toContain('延期');
+    expect(r.question.options).toHaveLength(4);
+    expect(r.question.options[r.question.correctIndex]).toBe('先送り');
+    expect(r.question.options).not.toContain('延期');
+  });
+
+  it('skips with a reason when the word has no synonym', () => {
+    const w = { ...base, synonym: undefined };
+    const r = generateQuestion('synonym', w, ctx([w]));
+    expect('skipped' in r && r.skipped.reason.length > 5).toBe(true);
+  });
+
+  it('tops up missing distractors from other words but never uses the word itself', () => {
+    const other = createWord('中止', new Date(), { meaning: 'dừng' });
+    const w = { ...base, synonymDistractors: ['延期', 'ちゅうし'] };
+    const r = generateQuestion('synonym', w, ctx([w, other, createWord('開催'), createWord('延長')]));
+    if (!('question' in r)) throw new Error('bị bỏ qua');
+    expect(r.question.options.filter((o) => o === '延期')).toHaveLength(0);
+    expect(new Set(r.question.options).size).toBe(4);
+  });
+
+  it('never fills from words that could be synonyms (same meaning, linked synonym)', () => {
+    const sameMeaning = createWord('先延ばし', new Date(), { meaning: 'hoãn' });
+    const isSynonymOfTarget = createWord('先送り', new Date(), { meaning: 'dời lại' });
+    const linked = createWord('繰り延べ', new Date(), { meaning: 'dời', synonym: '延期' });
+    const safe = createWord('中止', new Date(), { meaning: 'dừng' });
+    const w = { ...base, synonymDistractors: ['前倒し'] };
+    for (let seed = 1; seed < 20; seed++) {
+      const r = generateQuestion('synonym', w, { allWords: [w, sameMeaning, isSynonymOfTarget, linked, safe, createWord('開催'), createWord('延長')], mode: 'jlpt', rng: seeded(seed) });
+      if (!('question' in r)) throw new Error('bị bỏ qua');
+      for (const bad of ['先延ばし', '繰り延べ']) expect(r.question.options).not.toContain(bad);
+      expect(r.question.options.filter((o) => o === '先送り')).toHaveLength(1);
+    }
+  });
+
+  it('accepts optional AI synonym fields and stores them', () => {
+    const v = validateAiItem({ ...goodItem(), synonymJa: '染み込む', synonymReading: 'しみこむ', synonymMeaningVi: 'thấm sâu', wrongSynonyms: ['染める', '染める', '染みる', 'vietnamese', '濡れる', '覆う'] }, '染みる');
+    if (!v.ok) throw new Error(v.errors.join(';'));
+    expect(v.content.synonym).toBe('染み込む');
+    expect(v.content.synonymReading).toBe('しみこむ');
+    expect(v.content.synonymMeaning).toBe('thấm sâu');
+    expect(v.content.wrongSynonyms).toEqual(['染める', '濡れる', '覆う']);
+    const w = applyAiContent(createWord('染みる'), v.content, { provider: 'x', model: 'y' });
+    expect(w.synonym).toBe('染み込む');
+  });
+
+  it('treats a missing or invalid AI synonym as "none", not an error, and keeps the old one', () => {
+    const none = validateAiItem(goodItem(), '染みる');
+    if (!none.ok) throw new Error('phải hợp lệ');
+    expect(none.content.synonym).toBeUndefined();
+    const bad = validateAiItem({ ...goodItem(), synonymJa: 'soak', wrongSynonyms: ['a'] }, '染みる');
+    if (!bad.ok) throw new Error('phải hợp lệ');
+    expect(bad.content.synonym).toBeUndefined();
+    const old = createWord('染みる', new Date(), { synonym: '染み込む', synonymDistractors: ['染める'] });
+    expect(applyAiContent(old, none.content, { provider: 'x', model: 'y' }).synonym).toBe('染み込む');
+  });
+});
+
+describe('fill-in-the-blank orthography', () => {
+  it('drops hiragana-only renderings of kanji words but keeps the word and kana-native mimetic words', () => {
+    const fill = q('fill');
+    fill.options[0].text = '着々と';
+    fill.options[1].text = 'にらんで';
+    fill.options[2].text = 'じわじわと';
+    fill.options[3].text = '徐々に';
+    const others = ['meaning', 'kanji', 'reading', 'usage'].map((x) => q(x));
+    const r = validateAiItem({ ...goodItem(), questions: [...others, fill] }, '染みる');
+    if (!r.ok) throw new Error(r.errors.join(';'));
+    const w = applyAiContent(createWord('染みる'), r.content, { provider: 'x', model: 'y' });
+    expect(w.fillDistractors).toEqual(['じわじわと', '徐々に']);
+  });
+
+  it('accepts typical kana-only mimetic words and katakana as distractors', () => {
+    for (const t of ['こつこつ', 'どんどん', 'はっきり', 'うっかり', 'のんびり', 'そろそろと', 'スムーズに']) expect(matchesScript('着々と', t)).toBe(true);
+    for (const t of ['にらんで', 'さからって', 'たよる']) expect(matchesScript('頼り', t)).toBe(false);
+    expect(matchesScript('ほとんど', 'にらんで')).toBe(true);
+  });
+
+  it('drops hiragana-only stored distractors from the question and tops up with kanji words', () => {
+    const w = createWord('頼る', new Date(), {
+      reading: 'たよる',
+      meaning: 'dựa vào',
+      example: { ja: '困ったときは周囲の人を頼りなさい。', vi: 'Hãy dựa vào mọi người.', form: '頼り' },
+      fillDistractors: ['にらんで', 'さからって', '担いで', '逆らって', '睨んで'],
+    });
+    const r = generateQuestion('fill', w, { allWords: [w], mode: 'jlpt', rng: seeded(2) });
+    if (!('question' in r)) throw new Error('bị bỏ qua');
+    expect(r.question.options).toHaveLength(4);
+    r.question.options.forEach((o) => expect(/[一-鿿]/.test(o)).toBe(true));
+  });
+});
+
+describe('explanation of synonym question', () => {
+  it('shows the synonym with reading and meaning', () => {
+    const w = createWord('延期', new Date(), { reading: 'えんき', meaning: 'hoãn', example: { ja: '会議を延期した。', vi: 'Hoãn họp.' }, synonym: '先送り', synonymReading: 'さきおくり', synonymMeaning: 'dời lại', synonymDistractors: ['中止', '前倒し', '開催'] });
+    const r = generateQuestion('synonym', w, { allWords: [w], mode: 'jlpt', rng: seeded(1) });
+    if (!('question' in r)) throw new Error('bị bỏ qua');
+    const e = buildExplanation(r.question, r.question.correctIndex);
+    expect(e.synonym).toEqual({ text: '先送り', reading: 'さきおくり', meaning: 'dời lại' });
+    const wrong = buildExplanation(r.question, (r.question.correctIndex + 1) % 4);
+    expect(wrong.synonym?.text).toBe('先送り');
   });
 });

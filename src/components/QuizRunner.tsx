@@ -139,6 +139,18 @@ export function QuizRunner({ api, session, onExit }: Props) {
             <dd><span className="jp big">{explanation.wordText}</span> <span className="muted">({explanation.levelNote})</span></dd>
             {explanation.reading && (<><dt>Cách đọc</dt><dd className="jp">{explanation.reading}</dd></>)}
             {explanation.meaning && (<><dt>Nghĩa</dt><dd>{explanation.meaning}</dd></>)}
+            {explanation.synonym && (
+              <>
+                <dt>Từ đồng nghĩa</dt>
+                <dd>
+                  <span className="jp">{explanation.synonym.text}</span>
+                  {explanation.synonym.reading && explanation.synonym.reading !== explanation.synonym.text && (
+                    <span className="jp muted"> ({explanation.synonym.reading})</span>
+                  )}
+                  {explanation.synonym.meaning && <>: {explanation.synonym.meaning}</>}
+                </dd>
+              </>
+            )}
             {explanation.otherMeanings.length > 0 && (
               <>
                 <dt>Nghĩa khác</dt>

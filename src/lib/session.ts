@@ -9,6 +9,7 @@ export const RETRIES_PER_WRONG: Record<QuestionType, number> = {
   reading: 2,
   fill: 1,
   usage: 1,
+  synonym: 1,
   g_meaning: 1,
   g_connection: 1,
   g_fill: 1,

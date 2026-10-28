@@ -126,6 +126,9 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
   // Mẫu nhiều nghĩa: không hỏi bằng tên + số mà đặt vào một câu hoàn chỉnh để xác định đúng nghĩa.
   const label = patternLabel(point);
   const ref = senseReference(point);
+  // Câu kết hợp / cách dùng của mẫu nhiều nghĩa: nêu rõ ý nghĩa đang hỏi (ý nghĩa không phải đáp án của hai loại này,
+  // còn câu tham chiếu thì có sẵn dạng kết hợp và cách dùng nên dễ lộ đáp án).
+  const senseMeaning = ref ? point.meaning.trim() : '';
 
   switch (type) {
     case 'g_meaning': {
@@ -149,10 +152,12 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         point,
         type,
-        ref
-          ? `「${ref.ja}」と同じ使い方の「${label}」を「${cp.base}」に付けるとき、正しい形はどれですか。`
-          : `「${cp.base}」に「${pattern}」を付けるとき、正しい形はどれですか。`,
-        ref ? 'Mẫu này có nhiều nghĩa: chọn dạng kết hợp đúng cho cách dùng như trong câu trên.' : 'Chọn dạng kết hợp đúng.',
+        senseMeaning
+          ? `Mẫu ngữ pháp 「${label}」 với ý nghĩa «${senseMeaning}»: gắn vào 「${cp.base}」 thì dạng nào đúng?`
+          : ref
+            ? `「${ref.ja}」と同じ使い方の「${label}」を「${cp.base}」に付けるとき、正しい形はどれですか。`
+            : `「${cp.base}」に「${pattern}」を付けるとき、正しい形はどれですか。`,
+        senseMeaning ? 'Mẫu này có nhiều nghĩa: chọn dạng kết hợp đúng với nghĩa đã nêu.' : ref ? 'Mẫu này có nhiều nghĩa: chọn dạng kết hợp đúng cho cách dùng như trong câu trên.' : 'Chọn dạng kết hợp đúng.',
         cp.correct,
         pick(cp.correct, cp.wrongs, [], rng, isJapanese),
         rng,
@@ -184,10 +189,12 @@ export function generateGrammarQuestion(type: GrammarQuestionType, point: Word, 
       return build(
         view,
         type,
-        ref
-          ? `「${ref.ja}」と同じ意味・用法の「${label}」を使った文として、最も自然なものはどれですか。`
-          : `次のうち、「${pattern}」の使い方として最も自然な文はどれですか。`,
-        ref ? 'Mẫu này có nhiều nghĩa: chọn câu dùng đúng nghĩa như trong câu trên.' : 'Chọn câu dùng mẫu ngữ pháp đúng và tự nhiên nhất.',
+        senseMeaning
+          ? `Mẫu ngữ pháp 「${label}」 với ý nghĩa «${senseMeaning}» phù hợp với câu nào dưới đây?`
+          : ref
+            ? `「${ref.ja}」と同じ意味・用法の「${label}」を使った文として、最も自然なものはどれですか。`
+            : `次のうち、「${pattern}」の使い方として最も自然な文はどれですか。`,
+        senseMeaning ? 'Chọn câu dùng mẫu đúng với nghĩa đã nêu, đúng ngữ pháp và tự nhiên nhất.' : ref ? 'Mẫu này có nhiều nghĩa: chọn câu dùng đúng nghĩa như trong câu trên.' : 'Chọn câu dùng mẫu ngữ pháp đúng và tự nhiên nhất.',
         ex.ja,
         pick(ex.ja, g.usageWrongs, pool, rng, isJapanese),
         rng,

@@ -1,6 +1,6 @@
 # Luyện từ vựng JLPT N2
 
-Ứng dụng web chạy cục bộ giúp người Việt ôn từ vựng tiếng Nhật: nhập từ → tạo 5 loại câu hỏi → làm từng câu, có giải thích tiếng Việt → lưu tiến độ và lịch ôn tập. Không cần đăng nhập hay backend để dùng.
+Ứng dụng web chạy cục bộ giúp người Việt ôn từ vựng tiếng Nhật: nhập từ → tạo 6 loại câu hỏi (nghĩa, Hán Việt, cách đọc, điền chỗ trống, cách dùng, từ đồng nghĩa) → làm từng câu, có giải thích tiếng Việt → lưu tiến độ và lịch ôn tập. Không cần đăng nhập hay backend để dùng.
 
 ## Chạy
 

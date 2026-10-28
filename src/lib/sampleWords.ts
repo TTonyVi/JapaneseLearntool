@@ -3,13 +3,17 @@ import { createWord } from './words';
 
 type Sample = Pick<
   Word,
-  'text' | 'reading' | 'meaning' | 'kanji' | 'example' | 'note' | 'meaningDistractors' | 'readingDistractors' | 'fillDistractors' | 'wrongExamples'
+  'text' | 'reading' | 'meaning' | 'kanji' | 'example' | 'note' | 'meaningDistractors' | 'readingDistractors' | 'fillDistractors' | 'wrongExamples' | 'synonym' | 'synonymReading' | 'synonymMeaning' | 'synonymDistractors'
 >;
 
 /** Bộ từ mẫu để dùng thử khi chưa nhập từ. Cấp độ JLPT để "chưa xác minh". */
 const SAMPLES: Sample[] = [
   {
     text: '染みる',
+    synonym: '染み込む',
+    synonymReading: 'しみこむ',
+    synonymMeaning: 'thấm sâu vào',
+    synonymDistractors: ['染める', '濡れる', '覆う'],
     reading: 'しみる',
     meaning: 'thấm vào, ngấm; xót, cay (do bị kích thích)',
     kanji: [{ char: '染', hanViet: 'NHIỄM', meaning: 'nhuộm, thấm' }],
@@ -22,6 +26,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '見かける',
+    synonym: '目にする',
+    synonymReading: 'めにする',
+    synonymMeaning: 'trông thấy, bắt gặp',
+    synonymDistractors: ['見逃す', '見守る', '見直す'],
     reading: 'みかける',
     meaning: 'tình cờ trông thấy, bắt gặp',
     kanji: [{ char: '見', hanViet: 'KIẾN', meaning: 'nhìn, thấy' }],
@@ -34,6 +42,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '振り向く',
+    synonym: '振り返る',
+    synonymReading: 'ふりかえる',
+    synonymMeaning: 'quay đầu lại; nhìn lại',
+    synonymDistractors: ['見上げる', '見送る', '向き合う'],
     reading: 'ふりむく',
     meaning: 'quay đầu lại, ngoái nhìn',
     kanji: [
@@ -49,6 +61,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '控える',
+    synonym: '慎む',
+    synonymReading: 'つつしむ',
+    synonymMeaning: 'tự kiềm chế, thận trọng',
+    synonymDistractors: ['勧める', '始める', '続ける'],
     reading: 'ひかえる',
     meaning: 'kiềm chế, hạn chế; chờ sẵn; ghi chép lại',
     kanji: [{ char: '控', hanViet: 'KHỐNG', meaning: 'kiềm, giữ lại' }],
@@ -61,6 +77,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '見逃す',
+    synonym: '見落とす',
+    synonymReading: 'みおとす',
+    synonymMeaning: 'bỏ sót, nhìn sót',
+    synonymDistractors: ['見かける', '見守る', '見直す'],
     reading: 'みのがす',
     meaning: 'bỏ lỡ (không kịp xem); bỏ qua, làm ngơ',
     kanji: [{ char: '逃', hanViet: 'ĐÀO', meaning: 'chạy trốn, thoát' }],
@@ -77,6 +97,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '無駄',
+    synonym: '無益',
+    synonymReading: 'むえき',
+    synonymMeaning: 'vô ích',
+    synonymDistractors: ['有効', '必要', '貴重'],
     reading: 'むだ',
     meaning: 'lãng phí, vô ích',
     kanji: [{ char: '無', hanViet: 'VÔ', meaning: 'không có' }],
@@ -89,6 +113,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '手配',
+    synonym: '準備',
+    synonymReading: 'じゅんび',
+    synonymMeaning: 'chuẩn bị',
+    synonymDistractors: ['報告', '相談', '確認'],
     reading: 'てはい',
     meaning: 'sắp xếp, chuẩn bị, đặt trước (vé, xe, nhân sự…)',
     kanji: [
@@ -104,6 +132,10 @@ const SAMPLES: Sample[] = [
   },
   {
     text: '延期',
+    synonym: '先送り',
+    synonymReading: 'さきおくり',
+    synonymMeaning: 'dời lại, hoãn sang sau',
+    synonymDistractors: ['中止', '前倒し', '開催'],
     reading: 'えんき',
     meaning: 'hoãn lại (sang thời điểm sau)',
     kanji: [

@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "preview": "vite preview",
-    "api": "node --env-file-if-exists=.env server/index.mjs"
+    "api": "node --env-file-if-exists=.env server/index.mjs",
+    "build:jmdict": "node scripts/build-jmdict.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

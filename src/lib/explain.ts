@@ -22,6 +22,8 @@ export interface Explanation {
   connection: string;
   /** Ngữ pháp: câu ví dụ minh họa riêng (không phải đề bài), luôn hiện. */
   showcase?: { ja: string; vi: string; form: string };
+  /** Câu đồng nghĩa: từ đồng nghĩa (đáp án đúng) kèm cách đọc và nghĩa. */
+  synonym?: { text: string; reading: string; meaning: string };
   similar: string[];
   levelNote: string;
   wrongWhy?: string;
@@ -97,6 +99,10 @@ export function buildExplanation(
     note: showNote ? w.note : '',
     connection: showConnection ? (w.grammar?.connection ?? '') : '',
     showcase: w.grammar?.showcase,
+    synonym:
+      q.type === 'synonym'
+        ? { text: q.options[q.correctIndex], reading: w.synonymReading ?? '', meaning: w.synonymMeaning ?? '' }
+        : undefined,
     similar: showSimilar ? (w.grammar?.similar ?? []) : [],
     levelNote: w.level === 'unverified' ? 'JLPT: chưa xác minh' : `JLPT ${w.level}`,
     wrongWhy,

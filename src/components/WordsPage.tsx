@@ -44,7 +44,7 @@ export function WordsPage({ api, initialEditId }: { api: AppApi; initialEditId?:
     const parts = [`Đã thêm ${fresh.length} từ mới.`];
     if (duplicatesInInput.length) parts.push(`Bỏ qua ${duplicatesInInput.length} từ lặp trong danh sách nhập.`);
     if (dup.length) parts.push(`${dup.length} từ đã có trong danh sách (không bị ghi đè).`);
-    if (fresh.length) parts.push('Hãy bấm "Sửa" để bổ sung cách đọc, nghĩa, ví dụ để tạo đủ 5 loại câu hỏi.');
+    if (fresh.length) parts.push('Hãy bấm "Sửa" để bổ sung cách đọc, nghĩa, ví dụ để tạo đủ 6 loại câu hỏi.');
     setMessage(parts.join(' '));
     setExisting(dup.map((d) => d.word));
     setInput('');
@@ -263,6 +263,10 @@ function WordEditor(props: {
   const [rD, setRD] = useState(word.readingDistractors.join('\n'));
   const [fD, setFD] = useState(word.fillDistractors.join('\n'));
   const [wE, setWE] = useState(word.wrongExamples.join('\n'));
+  const [syn, setSyn] = useState(word.synonym ?? '');
+  const [synR, setSynR] = useState(word.synonymReading ?? '');
+  const [synM, setSynM] = useState(word.synonymMeaning ?? '');
+  const [synD, setSynD] = useState((word.synonymDistractors ?? []).join('\n'));
   const [senses, setSenses] = useState<Sense[]>(word.senses ?? []);
   const [error, setError] = useState<string | null>(null);
 
@@ -286,6 +290,10 @@ function WordEditor(props: {
       readingDistractors: splitLines(rD),
       fillDistractors: splitLines(fD),
       wrongExamples: splitLines(wE),
+      synonym: normalizeText(syn) || undefined,
+      synonymReading: normalizeText(synR) || undefined,
+      synonymMeaning: synM.trim() || undefined,
+      synonymDistractors: splitLines(synD),
       senses: senses.length > 0 ? senses : undefined,
       updatedAt: now,
       contentUpdatedAt: now,
@@ -314,6 +322,9 @@ function WordEditor(props: {
         <label className="span2">Câu ví dụ (tiếng Nhật)<input value={exJa} onChange={(e) => setExJa(e.target.value)} lang="ja" /></label>
         <label>Dạng từ trong câu (nếu đã chia, vd. 染みて)<input value={exForm} onChange={(e) => setExForm(e.target.value)} lang="ja" /></label>
         <label className="span2">Dịch câu ví dụ (tiếng Việt)<input value={exVi} onChange={(e) => setExVi(e.target.value)} /></label>
+        <label className="span2">Từ đồng nghĩa (đáp án đúng của câu hỏi đồng nghĩa)<input value={syn} onChange={(e) => setSyn(e.target.value)} lang="ja" /></label>
+        <label>Cách đọc từ đồng nghĩa<input value={synR} onChange={(e) => setSynR(e.target.value)} lang="ja" /></label>
+        <label>Nghĩa từ đồng nghĩa<input value={synM} onChange={(e) => setSynM(e.target.value)} /></label>
         <label className="span2">Ghi chú sắc thái / cách dùng<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       <details>
@@ -323,6 +334,7 @@ function WordEditor(props: {
           <label>Cách đọc gây nhầm<textarea rows={3} value={rD} onChange={(e) => setRD(e.target.value)} lang="ja" /></label>
           <label>Từ gây nhầm khi điền chỗ trống<textarea rows={3} value={fD} onChange={(e) => setFD(e.target.value)} lang="ja" /></label>
           <label>Câu dùng sai / không tự nhiên<textarea rows={3} value={wE} onChange={(e) => setWE(e.target.value)} lang="ja" /></label>
+          <label>Từ gây nhầm với từ đồng nghĩa<textarea rows={3} value={synD} onChange={(e) => setSynD(e.target.value)} lang="ja" /></label>
         </div>
       </details>
       {senses.length > 0 && (

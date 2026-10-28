@@ -1,11 +1,17 @@
 // Máy chủ API cục bộ: nơi DUY NHẤT gọi Gemini. Chạy: npm run api
 // Khóa đọc từ biến môi trường GEMINI_API_KEY (file .env, đã nằm trong .gitignore).
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { checkItems, loadDictionary } from './jmdict.mjs';
 import { AiError, DEFAULT_MODEL, MAX_BATCH, generateBatch, listModels } from './gemini.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.API_PORT) || 8787;
 const MAX_BODY = 20_000;
+
+// Từ điển JMdict offline (tùy chọn): có thì dùng để loại đáp án nhiễu đồng nghĩa; chưa dựng thì bỏ qua.
+const DICT_FILE = fileURLToPath(new URL('../data/jmdict-index.json', import.meta.url));
+const dict = loadDictionary(DICT_FILE);
 
 const model = () => process.env.GEMINI_MODEL || DEFAULT_MODEL;
 
@@ -62,7 +68,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && req.url === '/api/status') {
-      return send(res, 200, { configured: Boolean(process.env.GEMINI_API_KEY), provider: 'gemini', model: model() });
+      return send(res, 200, { configured: Boolean(process.env.GEMINI_API_KEY), provider: 'gemini', model: model(), jmdict: Boolean(dict) });
     }
     if (req.method === 'GET' && req.url === '/api/models') {
       const models = await listModels({ apiKey: process.env.GEMINI_API_KEY ?? '' });
@@ -71,7 +77,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/generate') {
       const { words, repairNotes, kind } = parseRequest(await readBody(req));
       const out = await generateBatch({ words, repairNotes, kind, apiKey: process.env.GEMINI_API_KEY ?? '', model: model() });
-      return send(res, 200, out);
+      return send(res, 200, dict && kind === 'vocab' ? { ...out, items: checkItems(dict, out.items) } : out);
     }
     return send(res, 404, { code: 'not_found' });
   } catch (e) {
@@ -91,5 +97,5 @@ process.on('unhandledRejection', (e) => console.error('Promise bị từ chối:
 
 server.listen(PORT, HOST, () => {
   const configured = Boolean(process.env.GEMINI_API_KEY);
-  console.log(`API cục bộ: http://${HOST}:${PORT} · model: ${model()} · khóa API: ${configured ? 'đã cấu hình' : 'CHƯA cấu hình'}`);
+  console.log(`API cục bộ: http://${HOST}:${PORT} · model: ${model()} · khóa API: ${configured ? 'đã cấu hình' : 'CHƯA cấu hình'} · JMdict: ${dict ? 'bật' : 'chưa dựng (npm run build:jmdict)'}`);
 });

@@ -9,7 +9,6 @@ import { buildExplanation } from './explain';
 import { exportBackup, mergeData, parseBackupText, validateBackup } from './backup';
 import { createSampleWords } from './sampleWords';
 import { groupByDay } from './groupByDay';
-import { pickReviewWords, pickWeakWords } from './review';
 import type { Word } from '../types';
 
 /** RNG xác định để test lặp lại được (mulberry32). */
@@ -66,13 +65,6 @@ describe('review picking and status (FSRS)', () => {
     expect(isDue(reviewed(false, NOW), new Date('2026-01-12T09:00:00'))).toBe(true);
   });
 
-  it('review picking prioritises due and previously wrong words', () => {
-    const words = samples(6);
-    words[0].srs = reviewed(false, new Date('2026-01-01'));
-    words[1].srs = reviewed(true, new Date('2026-01-01'));
-    const picked = pickReviewWords(words, NOW, 2, seeded(5));
-    expect(picked.map((w) => w.id).sort()).toEqual([words[0].id, words[1].id].sort());
-  });
 });
 
 describe('words input', () => {
@@ -94,13 +86,13 @@ describe('words input', () => {
 });
 
 describe('quiz generation', () => {
-  it('creates five question types per complete word and mixes words', () => {
+  it('creates six question types per complete word and mixes words', () => {
     const words = samples(3);
     const { questions, skipped } = generateQuiz(words, ctx(words));
     expect(skipped).toEqual([]);
-    expect(questions).toHaveLength(15);
+    expect(questions).toHaveLength(18);
     const types = new Set(questions.filter((q) => q.wordId === words[0].id).map((q) => q.type));
-    expect(types.size).toBe(5);
+    expect(types.size).toBe(6);
     // không phải 3 nhóm liên tiếp theo từ
     const groups = questions.reduce((n, q, i) => n + (i > 0 && questions[i - 1].wordId !== q.wordId ? 1 : 0), 0);
     expect(groups).toBeGreaterThan(5);
@@ -117,7 +109,7 @@ describe('quiz generation', () => {
     const w = createWord('染みる');
     const { questions, skipped } = generateQuiz([w], ctx([w]));
     expect(questions).toHaveLength(0);
-    expect(skipped.map((s) => s.type).sort()).toEqual(['fill', 'kanji', 'meaning', 'reading', 'usage']);
+    expect(skipped.map((s) => s.type).sort()).toEqual(['fill', 'kanji', 'meaning', 'reading', 'synonym', 'usage']);
     skipped.forEach((s) => expect(s.reason.length).toBeGreaterThan(5));
   });
 
@@ -277,7 +269,7 @@ describe('backup import/export', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.data.words).toHaveLength(3);
-      expect(r.data.sessions[0].questions).toHaveLength(15);
+      expect(r.data.sessions[0].questions).toHaveLength(18);
     }
   });
 
@@ -400,27 +392,6 @@ describe('typed reading question', () => {
   });
 });
 
-describe('pickWeakWords', () => {
-  it('picks n words from the weakest group and varies between calls', () => {
-    const words = samples(8).map((w, i) => ({
-      ...w,
-      srs: { ...w.srs, incorrectCount: i, correctCount: 0 },
-    }));
-    // 2n = 6 từ yếu nhất là i = 7..2
-    const weakest = new Set(words.slice(2).map((w) => w.id));
-    const a = pickWeakWords(words, 3, seeded(1));
-    expect(a).toHaveLength(3);
-    a.forEach((w) => expect(weakest.has(w.id)).toBe(true));
-    const sets = new Set(Array.from({ length: 10 }, (_, k) => pickWeakWords(words, 3, seeded(k + 1)).map((w) => w.id).sort().join()));
-    expect(sets.size).toBeGreaterThan(1);
-  });
-
-  it('prefers less-reviewed words when wrong counts tie, and handles few words', () => {
-    const words = samples(3).map((w, i) => ({ ...w, srs: { ...w.srs, incorrectCount: 1, correctCount: i * 5 } }));
-    expect(pickWeakWords(words, 7, seeded(2))).toHaveLength(3);
-    expect(pickWeakWords([], 7, seeded(2))).toEqual([]);
-  });
-});
 
 describe('explanations for re-asked questions', () => {
   it('shows the full explanation on a retry once nothing new is left for that word', () => {

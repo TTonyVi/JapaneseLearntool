@@ -1,5 +1,6 @@
 import type { JlptLevel, KanjiNote, Sense, Word } from '../types';
 import { normalizeText } from './words';
+import { matchesScript } from './script';
 
 /** Các loại câu hỏi mà nhà cung cấp AI phải trả về, mỗi loại đúng một lần. */
 export const AI_QUESTION_TYPES = ['meaning', 'kanji', 'reading', 'fill', 'usage'] as const;
@@ -26,6 +27,11 @@ export interface AiContent {
   usageNoteVi: string;
   /** Các nghĩa phụ (từ nhiều nghĩa), mỗi nghĩa có câu ví dụ và đáp án nhiễu riêng. Rỗng nếu chỉ một nghĩa. */
   extraSenses: Sense[];
+  /** Từ đồng nghĩa (tùy chọn: không phải từ nào cũng có) và các từ gây nhầm. */
+  synonym?: string;
+  synonymReading?: string;
+  synonymMeaning?: string;
+  wrongSynonyms: string[];
   questions: AiQuestion[];
   generationStatus: 'generated' | 'needs_review';
 }
@@ -130,12 +136,25 @@ export function validateAiItem(raw: unknown, expectedWord: string): AiValidation
           note: text(x.usageNoteVi),
           meaningDistractors: strings(x.wrongMeanings).filter((t) => !JAPANESE_CHAR.test(t)),
           // Đáp án nhiễu của điền từ / cách dùng chỉ nhận tiếng Nhật.
-          fillDistractors: strings(x.wrongFillOptions).filter((t) => JAPANESE_CHAR.test(t)),
+          fillDistractors: strings(x.wrongFillOptions).filter((t) => JAPANESE_CHAR.test(t) && (!f || matchesScript(f, t))),
           wrongExamples: strings(x.wrongUsageSentences).filter((t) => JAPANESE_CHAR.test(t)),
         });
       });
     }
   }
+
+  // Từ đồng nghĩa là tùy chọn; nếu AI không chắc thì bỏ trống, không bịa.
+  let synonym = normalizeText(text(raw.synonymJa)) || undefined;
+  if (synonym && (!JAPANESE_CHAR.test(synonym) || synonym === normalizeText(expectedWord))) synonym = undefined;
+  const wrongSynonyms = synonym
+    ? [...new Set(strings(raw.wrongSynonyms).slice(0, 6).map(normalizeText))]
+        .filter((t) => JAPANESE_CHAR.test(t) && t !== synonym && t !== normalizeText(expectedWord))
+        .slice(0, 3)
+    : [];
+
+  const synReading = synonym ? text(raw.synonymReading) : '';
+  const synonymReading = HIRAGANA.test(synReading) ? synReading : undefined;
+  const synonymMeaning = synonym ? text(raw.synonymMeaningVi) || undefined : undefined;
 
   const kanjiNotes: KanjiNote[] = [];
   if (!Array.isArray(raw.kanjiNotes)) errors.push('"kanjiNotes" phải là mảng.');
@@ -211,6 +230,10 @@ export function validateAiItem(raw: unknown, expectedWord: string): AiValidation
       exampleFormInSentence: form,
       usageNoteVi: usage,
       extraSenses,
+      synonym,
+      synonymReading,
+      synonymMeaning,
+      wrongSynonyms,
       questions,
       generationStatus: verified && kanjiNotes.every((k) => !k.unverified) ? 'generated' : 'needs_review',
     },
@@ -227,6 +250,11 @@ const wrongOptions = (c: AiContent, type: AiQuestionType): string[] => {
   const wrong = q ? q.options.filter((o) => o.id !== q.correctOptionId).map((o) => o.text) : [];
   // Câu đọc/điền/cách dùng chỉ nhận đáp án nhiễu tiếng Nhật.
   if (type === 'meaning') return wrong.filter((t) => !JAPANESE_CHAR.test(t));
+  if (type === 'fill') {
+    const right = q?.options.find((o) => o.id === q.correctOptionId)?.text ?? '';
+    // Đáp án nhiễu sai kiểu chữ chỉ bị bỏ đi, không làm hỏng cả từ (câu hỏi được bù từ nguồn khác hoặc báo thiếu).
+    return wrong.filter((t) => JAPANESE_CHAR.test(t) && matchesScript(right, t));
+  }
   return type === 'kanji' ? wrong : wrong.filter((t) => JAPANESE_CHAR.test(t));
 };
 
@@ -249,6 +277,10 @@ export function applyAiContent(word: Word, c: AiContent, meta: AiMeta, now: Date
     fillDistractors: wrongOptions(c, 'fill'),
     wrongExamples: wrongOptions(c, 'usage'),
     senses: c.extraSenses.length > 0 ? c.extraSenses : undefined,
+    synonym: c.synonym ?? word.synonym,
+    synonymReading: c.synonym ? c.synonymReading : word.synonymReading,
+    synonymMeaning: c.synonym ? c.synonymMeaning : word.synonymMeaning,
+    synonymDistractors: c.synonym ? c.wrongSynonyms : word.synonymDistractors,
     source: 'ai',
     generationStatus: c.generationStatus,
     provider: meta.provider,
