@@ -1,13 +1,19 @@
 // Máy chủ API cục bộ: nơi DUY NHẤT gọi Gemini. Chạy: npm run api
 // Khóa đọc từ biến môi trường GEMINI_API_KEY (file .env, đã nằm trong .gitignore).
 import http from 'node:http';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { checkItems, loadDictionary } from './jmdict.mjs';
 import { AiError, DEFAULT_MODEL, MAX_BATCH, generateBatch, listModels } from './gemini.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.API_PORT) || 8787;
 const MAX_BODY = 20_000;
+// Sao lưu tự động: file JSON trong thư mục data/ của dự án.
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const BACKUP_FILE = join(ROOT, 'data', 'auto-backup.json');
+const MAX_BACKUP_BODY = 50_000_000; // 50 MB – dữ liệu có thể lớn
 
 // Từ điển JMdict offline (tùy chọn): có thì dùng để loại đáp án nhiễu đồng nghĩa; chưa dựng thì bỏ qua.
 const DICT_FILE = fileURLToPath(new URL('../data/jmdict-index.json', import.meta.url));
@@ -20,13 +26,13 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(new AiError('bad_request', 'Yêu cầu quá lớn.', 413));
         req.destroy();
       } else chunks.push(c);
@@ -78,6 +84,22 @@ const server = http.createServer(async (req, res) => {
       const { words, repairNotes, kind } = parseRequest(await readBody(req));
       const out = await generateBatch({ words, repairNotes, kind, apiKey: process.env.GEMINI_API_KEY ?? '', model: model() });
       return send(res, 200, dict && kind === 'vocab' ? { ...out, items: checkItems(dict, out.items) } : out);
+    }
+    // ── Sao lưu tự động ra file ────────────────────────────────────────
+    if (req.method === 'POST' && req.url === '/api/backup') {
+      const json = await readBody(req, MAX_BACKUP_BODY);
+      try {
+        const parsed = JSON.parse(json);
+        if (parsed?.app !== 'japanese-vocab-trainer') return send(res, 400, { code: 'bad_request', message: 'Không phải dữ liệu sao lưu.' });
+      } catch { return send(res, 400, { code: 'bad_request', message: 'JSON không hợp lệ.' }); }
+      writeFileSync(BACKUP_FILE, json, 'utf8');
+      return send(res, 200, { ok: true, file: BACKUP_FILE, size: json.length });
+    }
+    if (req.method === 'GET' && req.url === '/api/backup') {
+      if (!existsSync(BACKUP_FILE)) return send(res, 404, { code: 'not_found', message: 'Chưa có bản sao lưu tự động.' });
+      const json = readFileSync(BACKUP_FILE, 'utf8');
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(json);
     }
     return send(res, 404, { code: 'not_found' });
   } catch (e) {

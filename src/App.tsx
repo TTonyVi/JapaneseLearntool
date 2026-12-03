@@ -138,6 +138,12 @@ export default function App() {
             <button onClick={api.dismissMigration}>Đóng</button>
           </div>
         )}
+        {api.restored > 0 && (
+          <div role="status" className="notice banner">
+            ✅ Đã tự động khôi phục {api.restored} mục từ bản sao lưu trước đó (IndexedDB bị trống, có thể do xóa dữ liệu trình duyệt).{' '}
+            <button onClick={api.dismissRestored}>Đóng</button>
+          </div>
+        )}
         {!api.ready ? (
           <p className="muted">Đang tải dữ liệu…</p>
         ) : (

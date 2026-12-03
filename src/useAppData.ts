@@ -6,8 +6,28 @@ import { countAnswer } from './lib/srs';
 import { scheduleReview } from './lib/fsrs';
 import { migrateToFsrs } from './storage/migrate';
 import { advance, answerCurrent, rateAnswer, wordGrade } from './lib/session';
+import { exportBackup, validateBackup } from './lib/backup';
 
 const EMPTY: AppData = { words: [], sessions: [], attempts: [] };
+
+/** Gửi bản sao lưu ra server cục bộ (lưu thành file trên máy). */
+function sendBackupToServer(data: AppData) {
+  const json = JSON.stringify(exportBackup(data));
+  // sendBeacon đáng tin hơn fetch khi tab đang đóng; fallback sang fetch nếu dữ liệu quá lớn.
+  const sent = navigator.sendBeacon?.('/api/backup', new Blob([json], { type: 'application/json' }));
+  if (!sent) void fetch('/api/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: json, keepalive: true }).catch(() => {});
+}
+
+/** Lấy bản sao lưu tự động từ server (nếu có). */
+async function fetchAutoBackup(): Promise<AppData | null> {
+  try {
+    const res = await fetch('/api/backup');
+    if (!res.ok) return null;
+    const json = await res.json();
+    const parsed = validateBackup(json);
+    return parsed.ok ? parsed.data : null;
+  } catch { return null; }
+}
 
 export function useAppData() {
   const repoRef = useRef<Repo | null>(null);
@@ -16,8 +36,21 @@ export function useAppData() {
   const [error, setError] = useState<string | null>(null);
   /** Thông báo sau khi chuyển dữ liệu cũ sang FSRS (kèm bản sao lưu đã lưu trong trình duyệt). */
   const [migration, setMigration] = useState<{ count: number; backupJson: string } | null>(null);
+  /** Số từ đã khôi phục từ bản sao lưu tự động (hiện thông báo cho người dùng). */
+  const [restored, setRestored] = useState<number>(0);
   const dataRef = useRef<AppData>(EMPTY);
   dataRef.current = raw;
+
+  // Tự động sao lưu ra file khi đóng tab / trình duyệt.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && dataRef.current.words.length > 0) {
+        sendBackupToServer(dataRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
 
   // Hai "góc nhìn" trên cùng một kho dữ liệu: từ vựng và ngữ pháp được tách riêng.
   const isGrammarSession = (s: Session) => s.questions.some((q) => isGrammarType(q.type));
@@ -43,6 +76,17 @@ export function useAppData() {
       .then(async (repo) => {
         repoRef.current = repo;
         const loaded = await repo.loadAll();
+        // IndexedDB trống → thử khôi phục từ bản sao lưu tự động trên server.
+        if (loaded.words.length === 0) {
+          const backup = await fetchAutoBackup();
+          if (backup && backup.words.length > 0) {
+            await repo.replaceAll(backup);
+            setData(backup);
+            setRestored(backup.words.length);
+            setReady(true);
+            return;
+          }
+        }
         // Chuyển lịch Leitner cũ sang FSRS (sao lưu trước, không xóa gì).
         const m = await migrateToFsrs(repo, loaded);
         if (m.count > 0 && m.backupJson) setMigration({ count: m.count, backupJson: m.backupJson });
@@ -178,6 +222,8 @@ export function useAppData() {
     rate,
     migration,
     dismissMigration: () => setMigration(null),
+    restored,
+    dismissRestored: () => setRestored(0),
     next,
     replaceAll,
   };
